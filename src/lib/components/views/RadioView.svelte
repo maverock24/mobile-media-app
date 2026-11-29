@@ -81,6 +81,9 @@
 	function playStation(station: RadioStation) {
 		void triggerPlaybackHaptic(true);
 		currentStation = station;
+		// Drop the previous station's song immediately — the first poll of the new
+		// stream would otherwise leave the old title on screen while it buffers.
+		mediaEngine.radioStreamTitle = null;
 		isBuffering = true;
 		mediaEngine.playStream(station.url_resolved, {
 			id:         station.stationuuid,
@@ -112,6 +115,64 @@
 		claimAudio('radio');
 		isBuffering = true;
 		mediaEngine.resumeStream();
+	}
+
+	// ── Now-playing song (ICY metadata via the server endpoint) ──
+	// Announcements of the current track live inside the stream bytes, which the
+	// browser's <audio> element hides, so the endpoint reads them. Poll only while
+	// the stream actually plays: a paused station makes no requests, and switching
+	// stations or leaving the view cancels the loop.
+	$effect(() => {
+		const station = currentStation;
+		if (!station) {
+			mediaEngine.radioStreamTitle = null;
+			return;
+		}
+		if (!mediaEngine.radioPlaying) return;
+
+		const controller = new AbortController();
+		let cancelled = false;
+
+		async function refresh() {
+			const answer = await fetchNowPlayingTitle(station?.url_resolved ?? '', controller.signal);
+			// A failed poll says nothing about the track, so a station that drops one
+			// request keeps the title it already had instead of falling back to the
+			// station's codec line for the next 30 s.
+			if (cancelled || !answer.known) return;
+			mediaEngine.radioStreamTitle = answer.title;
+		}
+
+		void refresh();
+		const interval = setInterval(() => void refresh(), NOW_PLAYING_REFRESH_MS);
+
+		return () => {
+			cancelled = true;
+			controller.abort();
+			clearInterval(interval);
+		};
+	});
+
+	/**
+	 * Ask the endpoint what the stream is playing.
+	 * `known: false` means the poll itself failed (offline, aborted, 4xx/5xx) — a
+	 * different thing from `known: true, title: null`, which means the station
+	 * answered and publishes no titles.
+	 */
+	async function fetchNowPlayingTitle(
+		streamUrl: string,
+		signal: AbortSignal
+	): Promise<{ known: boolean; title: string | null }> {
+		if (!streamUrl) return { known: false, title: null };
+		try {
+			const requestUrl = resolveRadioApiUrl(`/api/radio/now-playing?url=${encodeURIComponent(streamUrl)}`);
+			const response = await fetch(requestUrl, { signal });
+			if (!response.ok) return { known: false, title: null };
+			const payload = await response.json() as { title?: unknown };
+			const title = typeof payload.title === 'string' && payload.title.trim() ? payload.title.trim() : null;
+			return { known: true, title };
+		} catch {
+			return { known: false, title: null };
+		}
 	}
 
 	// ── Search (radio-browser.info via hosted proxy on Netlify/native) ─────
@@ -203,6 +264,9 @@
 	}
 
 	let activeTab = $state<'favorites' | 'search'>('favorites');
+
+	/** How often the now-playing song is re-read while a station plays. */
+	const NOW_PLAYING_REFRESH_MS = 30_000;
 
 	// ── Featured / well-known stations (HTTPS streams) ──────────
 	const FEATURED_STATIONS: RadioStation[] = [

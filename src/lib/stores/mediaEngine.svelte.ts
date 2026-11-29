@@ -139,6 +139,10 @@ export const mediaEngine = $state<NowPlayingState & {
 	musicPlayingB:  boolean;
 	podcastPlaying: boolean;
 	radioPlaying:   boolean;
+	/** Current track of the radio stream, read from ICY metadata by the Radio
+	 *  view. Null while unknown — the MiniPlayer then falls back to the station's
+	 *  country · codec · bitrate line. */
+	radioStreamTitle: string | null;
 	youtubePlaying: boolean;
 	mixerPlaying:   boolean;
 	musicSelectionLoopActive: boolean;
@@ -208,6 +212,7 @@ export const mediaEngine = $state<NowPlayingState & {
 	musicPlayingB:  false,
 	podcastPlaying: false,
 	radioPlaying:   false,
+	radioStreamTitle: null,
 	youtubePlaying: false,
 	mixerPlaying:   false,
 	musicSelectionLoopActive: false,
@@ -367,6 +372,7 @@ export const mediaEngine = $state<NowPlayingState & {
 		this.musicPlayingB = false;
 		this.podcastPlaying = false;
 		this.radioPlaying = false;
+		this.radioStreamTitle = null;
 		this.youtubePlaying = false;
 		this.mixerPlaying = false;
 		this.currentTime = 0;
@@ -482,6 +488,9 @@ export const mediaEngine = $state<NowPlayingState & {
 		_streamShouldPlay = false;
 		cancelStreamReconnect();
 		stopStreamAudio();
+		// The station is no longer playing, so the song it was playing is not
+		// current information any more.
+		this.radioStreamTitle = null;
 	},
 
 	setStreamCallbacks(

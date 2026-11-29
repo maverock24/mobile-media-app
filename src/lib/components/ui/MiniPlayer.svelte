@@ -95,12 +95,22 @@
 		deckItem?.title ??
 		(isDeckDisplay ? `Deck ${displayKind}` : undefined)
 	);
+	// Radio streams announce the current song through ICY metadata, polled by the
+	// Radio view into `radioStreamTitle`. Show it under the station name and fall
+	// back to the station's own country · codec · bitrate line when the station
+	// publishes no titles.
+	const radioStreamTitle = $derived(
+		displayKind === 'radio' || (displayKind === 'global' && mediaEngine.source === 'radio')
+			? mediaEngine.radioStreamTitle
+			: null
+	);
 	const displaySubtitle = $derived(
-		deckItem
+		radioStreamTitle ??
+		(deckItem
 			? (isDeckDisplay
 				? `Deck ${displayKind} · ${deckItem.subtitle ?? ''}`
 				: deckItem.subtitle)
-			: (isDeckDisplay ? 'No track loaded' : undefined)
+			: (isDeckDisplay ? 'No track loaded' : undefined))
 	);
 
 	// Always visible on the music tab. Otherwise only when something is playing
