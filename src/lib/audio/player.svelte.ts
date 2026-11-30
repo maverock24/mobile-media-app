@@ -367,6 +367,18 @@ export function createPlayer(opts: PlayerOptions): Player {
 		if (changed) state.tracks = next;
 	}
 
+	/** Run the outgoing queue's revocations on the way out of `loadQueue`, where
+	 *  `state.tracks` is about to be replaced by fresh objects. Without this the
+	 *  dropped `cleanup` closures never run and the Blob behind each object URL
+	 *  stays alive for the rest of the session. `spare` is the one URL that must
+	 *  survive the rebuild, because the audio element is still playing it. */
+	function discardQueuedUrls(spare?: () => void) {
+		for (const track of state.tracks) {
+			if (!track.cleanup || track.cleanup === spare) continue;
+			try { track.cleanup(); } catch { /* noop */ }
+		}
+	}
+
 	// ── queue ─────────────────────────────────────────────────────────────────
 	/**
 	 * Replace the queue. No element or transport side effects: the caller decides
@@ -375,14 +387,36 @@ export function createPlayer(opts: PlayerOptions): Player {
 	 */
 	function loadQueue(files: StoredAudioFile[], options: PlayerLoadOptions = {}) {
 		queueGeneration += 1;
-		const keepKey = options.keepCurrent && state.currentIndex >= 0 && state.tracks[state.currentIndex]
-			? getTrackKey(state.tracks[state.currentIndex].source)
-			: '';
+		const current = state.currentIndex >= 0 ? state.tracks[state.currentIndex] : undefined;
+		const keepKey = options.keepCurrent && current ? getTrackKey(current.source) : '';
 		const ordered = (options.preserveOrder || options.selectionLoop) ? files : sortFiles(files, settings.sortOrder);
 
+		// Which queued URL survives the rebuild: the playing track's, when the caller
+		// asked to keep it and it is still in the new queue. Everything else is
+		// released here, because the rebuilt tracks start with no URL and a
+		// `cleanup` dropped on the floor would never run.
+		const kept = keepKey !== '' && ordered.some((file) => getTrackKey(file) === keepKey)
+			? current
+			: undefined;
+		discardQueuedUrls(kept?.cleanup);
+
+		let keptUnclaimed = kept !== undefined;
 		state.tracks = ordered.map((f, i) => {
 			const { title, artist } = parseFilename(f.name);
-			return { id: i, title, artist, filename: f.name, url: '', duration: 0, source: f };
+			const reuse = keptUnclaimed && getTrackKey(f) === keepKey ? kept : undefined;
+			if (reuse) keptUnclaimed = false;
+			return {
+				id: i,
+				title,
+				artist,
+				filename: f.name,
+				// The kept track carries its URL and revocation path across, so the
+				// element's current source stays resolvable and is not materialised twice.
+				url: reuse?.url ?? '',
+				duration: reuse?.duration ?? 0,
+				source: f,
+				cleanup: reuse?.cleanup,
+			};
 		});
 		selectionLoop = options.selectionLoop ?? false;
 		queueLoop = options.loop ?? null;

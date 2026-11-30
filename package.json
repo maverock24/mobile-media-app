@@ -20,6 +20,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
 		"test:changed": "node scripts/test-changed.mjs",
+		"mem:probe": "node scripts/memory-probe.mjs",
 		"test:e2e": "playwright test",
 		"test:e2e:warm": "bash ./scripts/e2e-warm.sh",
 		"check:boot": "playwright test tests/e2e/smoke.test.ts",

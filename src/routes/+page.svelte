@@ -242,10 +242,10 @@
 			</div>
 			<div class="relative flex-1 min-h-0">
 				<div class="absolute inset-0" class:hidden={musicSubTab !== 'A'}>
-					<Mp3PlayerView deck="A" {activeTab} />
+					<Mp3PlayerView deck="A" {activeTab} visible={activeTab === 'music' && musicSubTab === 'A'} />
 				</div>
 				<div class="absolute inset-0" class:hidden={musicSubTab !== 'B'}>
-					<Mp3PlayerView deck="B" {activeTab} />
+					<Mp3PlayerView deck="B" {activeTab} visible={activeTab === 'music' && musicSubTab === 'B'} />
 				</div>
 				<!-- Always mounted, like the decks, so a future scene list keeps its state. -->
 				<div class="absolute inset-0" class:hidden={musicSubTab !== 'pairs'}>

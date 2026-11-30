@@ -72,6 +72,10 @@ every 3 s (L1) and the web-only canvas redraw per frame (J6).
 | L5 | SAF scan copies the whole array per batch | P2 | APK |
 | L6 | Weather refetches on every tab visit | P2 | APK |
 | L7 | Four small leaks and one dead code path | P3 | mixed |
+| M1 | Every rendered browse row holds ~80-120 KB of V8 heap; a 500-row folder is ~40 MB | P1 | APK |
+| M2 | Both decks render the restored library, so the list is built twice on an app start | P1 | APK |
+| M3 | Replacing a deck's queue dropped its object URLs, retaining whole files (fixed) | P1 | APK |
+| M4 | Full-size artwork decoded into 52 px rows: podcast `artworkUrl600`, YouTube `best_thumbnail` | P2 | APK |
 | M0 | Measurement prerequisites landed: R8 on, `profileable` release, benchmark variant, `reportFullyDrawn`. See `docs/performance-measurement.md` | done | CI |
 | M1-M6 | No performance number exists yet; the run needs a device and Play Console access | P1 | CI |
 
@@ -607,9 +611,80 @@ The web bundle keeps the heavy things out: `youtubei.js` behind a dynamic import
 server-only, no web fonts, no blocking script. And the codebase already stripped `backdrop-filter` from
 the components that repaint most, with a comment explaining the reason.
 
+## Memory, measured
+
+Added 2026-11-30. This is the one part of this document with numbers. Everything above is still a
+static read.
+
+The harness is `scripts/memory-probe.mjs` (`pnpm mem:probe`): it drives a production preview build
+through a boot, 25 tab switches, 30 radio station switches, a folder load, and a reload, forcing a GC
+before each reading. It reports retained V8 heap and DOM node count. Radio streams and the
+now-playing endpoint are answered from fixtures, so it needs no network. These are Chromium numbers
+on a desktop, not the Android WebView's: they rank causes and show growth, and they do not predict a
+device's ceiling.
+
+| Checkpoint | Heap | DOM nodes |
+|---|---|---|
+| boot | 4.2 MB | 221 |
+| after 25 tab switches | 4.6 MB | 221 |
+| radio playing, 30 station switches | 5.1 MB | 339 |
+| 200-track library, loaded in-session | 33.5 MB | 6,737 |
+| 300-track library, loaded in-session | 41.1 MB | 9,807 |
+| 500 files in 25 album folders (25 rows) | 7.0 MB | 1,023 |
+| 500 files in one folder (500 rows) | 45.8 MB | 16,224 |
+| reload with the library restored, before M2's fix | 51.0 MB | 13,011 |
+| reload with the library restored, after M2's fix | 31.4 MB | 6,590 |
+
+Two negative results, worth having: nothing leaks across tab switches (+0.4 MB over 25) or radio
+station switches (+0.2 MB over 30, one `Audio` element per station but each one torn down). The
+growth is retained size, not a slow drip.
+
+### M1. A rendered browse row costs ~80-120 KB of V8 heap. P1, APK
+
+Same 500 files, two layouts: as 25 folder rows they cost 2.8 MB, as 500 file rows 41.5 MB. The row
+template itself (`Mp3PlayerView.svelte:2128-2360`) is the cost: a heap snapshot at 300 rows shows
+218,330 plain objects, 105,393 `system / Context`, 88,411 `PropertyArray`, plus 18,898 `Comment` and
+18,301 `Text` nodes, i.e. about 63 Svelte anchor comments and 61 text nodes per row. Removing the
+per-row `use:swipeItem` action changed the total by 0.2 MB, so it is the breadth of the row's
+reactive bindings, not one action.
+
+`BROWSE_RENDER_LIMIT` (`Mp3PlayerView.svelte:293`) caps the list at 500 rows, so a flat folder of
+500 files holds ~40 MB of V8 heap and 16k DOM nodes. Reducing this means rendering fewer rows (a
+scroll window), not micro-optimising the row.
+
+### M2. Both decks build the restored list, halving that is free. P1, APK (fixed)
+
+`+page.svelte:244-248` mounts both decks for the session; both restore the cached library on an app
+start, so the browse list and its ~40 MB of row state exist twice. Gating a deck's *list* (not its
+library data, which the Pairs panel resolves scenes from) on the first time its sub-tab is shown took
+the reload checkpoint from 51.0 MB / 13,011 nodes to 31.4 MB / 6,590. Pinned by the "Hidden deck
+footprint" test in `tests/e2e/music-player.test.ts`.
+
+### M3. Queue replacement dropped object URLs. P1, APK (fixed)
+
+`player.svelte.ts` replaced `state.tracks` in `loadQueue` without running the outgoing tracks'
+`cleanup` closures, and the restore, warm-walk and rescan paths all rebuild the queue through
+`load()`. Each dropped closure was the only revocation path for a Blob URL, so the Blob stayed in the
+registry for the session. Bounded count, unbounded size: a Drive audiobook chapter materialised at
+`Mp3PlayerView.svelte:1182-1198` through `fileResolver.ts:60-86` can be tens of MB. `loadQueue` now
+releases the queue it replaces, keeping the playing track's URL when the caller asks to keep it.
+Pinned by `tests/unit/audio/playerQueue.test.ts`.
+
+### M4. Full-size artwork in small rows. P2, APK
+
+`PodcastView.svelte:649` renders `artworkUrl600` in a 52 px tile, and `YoutubePanel.svelte:659`
+renders `best_thumbnail` (up to 1280x720) in a 64x36 tile. A decoded 600x600 image is ~1.4 MB and a
+1280x720 one ~3.7 MB, so a 20-row podcast search decodes ~27 MB and a full YouTube list far more.
+Both are one attribute away from a small variant (`artworkUrl100`, a `mqdefault` thumbnail).
+
+### M5. Unbounded caches. P2, APK (unchanged, see L3 and L4)
+
+`rssCache` is never swept, sticky toasts are never capped, and podcast episodes are trimmed only in
+the serialised copy, not in memory.
+
 ## Caveats
 
-No measurements were taken. Every magnitude here is structural.
+The memory section above has measurements. Every other magnitude here is structural.
 
 Line numbers come from a static read of the working tree at `269e185` plus the uncommitted edits to
 `+layout.svelte` and `screen-dim`. The highest-severity claims were re-checked by hand; a few of the

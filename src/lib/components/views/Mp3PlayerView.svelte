@@ -106,7 +106,17 @@
 
 	const isNativeApp = typeof window !== 'undefined' && Capacitor.isNativePlatform();
 
-	let { deck = 'A' as 'A' | 'B', activeTab = 'music' as string }: { deck?: 'A' | 'B'; activeTab?: string } = $props();
+	let { deck = 'A' as 'A' | 'B', activeTab = 'music' as string, visible = true }: { deck?: 'A' | 'B'; activeTab?: string; visible?: boolean } = $props();
+	/** Both decks stay mounted for the whole session so they can mix, but a deck's
+	 *  UI is display:none until its sub-tab is chosen. Its browse list is the
+	 *  expensive half of that: 500 rows at roughly 30 elements each, every row with
+	 *  its own effects and swipe listeners, for a deck the listener may never open.
+	 *  So the rows wait for the first display; the library data still restores,
+	 *  because the Pairs panel resolves a scene's track from this deck's index. */
+	let hasBeenShown = $state(untrack(() => visible));
+	$effect(() => {
+		if (visible) hasBeenShown = true;
+	});
 	const deckVolKey = $derived(deck === 'A' ? 'deckAVolume' as const : 'deckBVolume' as const);
 	// Deck A always plays at full volume. Deck B uses its independent volume slider.
 	const effectiveVolume = $derived(deck === 'A' ? 100 : musicSettings.deckBVolume);
@@ -1875,6 +1885,15 @@
 			<p class="text-xs text-destructive max-w-xs">{driveSession.error}</p>
 		{/if}
 	</div>
+
+	<!-- ════════════════════════════════ NEVER SHOWN ════════════════════════════════ -->
+	<!-- A deck whose sub-tab has not been chosen yet keeps its restored library
+	     data (the Pairs panel resolves a scene's track from this deck's index) but
+	     not its browse list. Five hundred rows at ~30 elements each, with a swipe
+	     action and its own effects per row, is the largest block a hidden deck
+	     holds, and both decks are mounted for the whole session. -->
+	{:else if showQueue && !hasBeenShown}
+	<div class="flex-1"></div>
 
 	<!-- ════════════════════════════════ BROWSE VIEW ════════════════════════════════ -->
 	{:else if showQueue}

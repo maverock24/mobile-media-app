@@ -586,3 +586,38 @@ test.describe('Music deck playback (player module)', () => {
 		}
 	});
 });
+
+/**
+ * Deck B is mounted for the whole session so the two decks can mix, but its
+ * sub-tab may never be chosen. Its browse list is the expensive half of that
+ * (500 rows, ~30 elements and one swipe action each), so it waits for the first
+ * display: on a restored library the gate halves the DOM and about 20 MB of heap
+ * in the measurement in docs/performance-analysis.md.
+ */
+test.describe('Hidden deck footprint', () => {
+	test('a deck that has never been shown does not build its file list', async ({ page }) => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-hidden-deck-'));
+		for (const name of ['One.mp3', 'Two.mp3', 'Three.mp3', 'Four.mp3']) {
+			createMinimalMp3(name, dir);
+		}
+
+		try {
+			await page.goto('/');
+			await waitForHydration(page);
+			await loadMp3Folder(page, dir);
+			await expect.poll(() => page.locator('.browse-list-row').count(), { timeout: 10_000 }).toBe(4);
+
+			// Reload so both decks restore the cached library, the path an app start
+			// takes. Deck A is on screen; deck B is mounted and hidden.
+			await page.reload();
+			await waitForHydration(page);
+			await expect.poll(() => page.locator('.browse-list-row').count(), { timeout: 15_000 }).toBe(4);
+
+			// Opening the B sub-tab mounts its list.
+			await page.getByRole('tab', { name: 'B', exact: true }).click();
+			await expect.poll(() => page.locator('.browse-list-row').count(), { timeout: 15_000 }).toBe(8);
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
