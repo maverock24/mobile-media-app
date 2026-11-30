@@ -21,8 +21,9 @@ function miniPlayer(page: Page) {
 	return page.locator('[aria-label^="Mini player"]');
 }
 
-/** Answer the featured station's stream from the local fixture and open Radio. */
-async function startFeaturedStation(page: Page) {
+/** Answer every featured station's stream from the local fixture and open the
+ *  Radio search tab. */
+async function openFeaturedStations(page: Page) {
 	await page.route('https://stream.live.vc.bbcmedia.co.uk/**', (route) =>
 		route.fulfill({
 			status: 200,
@@ -34,8 +35,21 @@ async function startFeaturedStation(page: Page) {
 	await goToTab(page, 'Radio');
 	await page.getByRole('button', { name: 'Search', exact: true }).first().click();
 	await expect(page.getByText('Featured Stations')).toBeVisible();
-	await page.locator('button').filter({ hasText: 'BBC Radio 4' }).first().click();
-	await expect(miniPlayer(page)).toContainText('BBC Radio 4', { timeout: 10_000 });
+}
+
+async function playFeatured(page: Page, name: string) {
+	await page.locator('button').filter({ hasText: name }).first().click();
+	await expect(miniPlayer(page)).toContainText(name, { timeout: 10_000 });
+}
+
+/** Open the Radio tab and start one featured station. */
+async function startFeaturedStation(page: Page, name = 'BBC Radio 4') {
+	await openFeaturedStations(page);
+	await playFeatured(page, name);
+}
+
+function historyRows(page: Page) {
+	return page.locator('.radio-history-list > li');
 }
 
 test.describe('Radio now playing', () => {
@@ -78,5 +92,88 @@ test.describe('Radio now playing', () => {
 		await expect(mini).toContainText('BBC Radio 2', { timeout: 10_000 });
 		await expect(mini).not.toContainText('Sine - The Orient Sun');
 		await expect(mini).toContainText('UK · MP3', { timeout: 10_000 });
+	});
+});
+
+/**
+ * The History tab: the stations you started, newest first, one row per station.
+ * The tap is what records a play, so a station enters history even when the
+ * stream itself is answered from a fixture.
+ */
+test.describe('Radio history', () => {
+	test('a played station lands in History, newest first', async ({ page }) => {
+		await startFeaturedStation(page);
+		await playFeatured(page, 'BBC Radio 2');
+
+		await page.getByRole('button', { name: /History/ }).first().click();
+		const rows = historyRows(page);
+		await expect(rows).toHaveCount(2);
+		await expect(rows.nth(0)).toContainText('BBC Radio 2');
+		await expect(rows.nth(1)).toContainText('BBC Radio 4');
+		await expect(rows.nth(0)).toContainText('played · just now');
+	});
+
+	test('replaying a station moves it to the top and counts the play', async ({ page }) => {
+		await startFeaturedStation(page);
+		await playFeatured(page, 'BBC Radio 2');
+
+		await page.getByRole('button', { name: /History/ }).first().click();
+		const rows = historyRows(page);
+		await expect(rows).toHaveCount(2);
+
+		// Tap the older row (BBC Radio 4) instead of the newer one.
+		await rows.nth(1).locator('button').filter({ hasText: 'BBC Radio 4' }).click();
+		await expect(rows).toHaveCount(2);
+		await expect(rows.nth(0)).toContainText('BBC Radio 4');
+		await expect(rows.nth(0)).toContainText('played 2×');
+	});
+
+	test('a row can be removed, and the whole list cleared after a confirm', async ({ page }) => {
+		await startFeaturedStation(page);
+		await page.getByRole('button', { name: /History/ }).first().click();
+		const rows = historyRows(page);
+		await expect(rows).toHaveCount(1);
+
+		await page.getByRole('button', { name: 'Remove BBC Radio 4 from history' }).click();
+		await expect(rows).toHaveCount(0);
+		await expect(page.getByText('Nothing played yet.')).toBeVisible();
+
+		// Two more plays, then clear the list through the sticky confirmation.
+		await page.getByRole('button', { name: 'Search', exact: true }).first().click();
+		await playFeatured(page, 'BBC Radio 1');
+		await playFeatured(page, 'BBC Radio 3');
+		await page.getByRole('button', { name: /History/ }).first().click();
+		await expect(rows).toHaveCount(2);
+
+		await page.getByRole('button', { name: 'Clear', exact: true }).click();
+		const confirm = page.getByRole('alert').getByRole('button', { name: 'Clear' });
+		await expect(confirm).toBeVisible();
+		await confirm.click();
+		await expect(rows).toHaveCount(0);
+		await expect(page.getByText('Nothing played yet.')).toBeVisible();
+	});
+
+	test('history survives a reload', async ({ page }) => {
+		await startFeaturedStation(page);
+		await page.reload();
+		await goToTab(page, 'Radio');
+		await page.getByRole('button', { name: /History/ }).first().click();
+		await expect(historyRows(page)).toHaveCount(1);
+		await expect(historyRows(page).nth(0)).toContainText('BBC Radio 4');
+	});
+
+	test('a corrupt stored history does not break the view or playback', async ({ page }) => {
+		// An interrupted write leaves anything under `history`. Writing it before
+		// the app loads is the only way to exercise the load-time repair; without
+		// it the Radio view throws on render and a station tap throws first.
+		await page.addInitScript(() => {
+			localStorage.setItem('radio-data', JSON.stringify({ favorites: [], history: null }));
+		});
+
+		await startFeaturedStation(page);
+		await page.getByRole('button', { name: /History/ }).first().click();
+		const rows = historyRows(page);
+		await expect(rows).toHaveCount(1);
+		await expect(rows.nth(0)).toContainText('BBC Radio 4');
 	});
 });

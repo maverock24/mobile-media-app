@@ -1,4 +1,5 @@
 import { persisted } from '$lib/persisted.svelte';
+import { normalizeRadioHistory } from '$lib/radio/history';
 import { normalizeListTileTone, type ListTileTone } from '$lib/utils/listTileTone';
 import type { FavoriteTrack } from '$lib/models/music';
 
@@ -193,6 +194,23 @@ bitrate:      number;
 votes:        number;
 }
 
+/** One station in the radio play history: the station as it was when played,
+ *  plus when and how often. The station is stored whole so a history row still
+ *  plays after the station drops out of the search index. */
+export interface RadioHistoryEntry {
+station:   RadioStation;
+/** Epoch milliseconds of the most recent play. */
+playedAt:  number;
+playCount: number;
+}
+
 export const radioData = persisted('radio-data', {
 favorites: [] as RadioStation[],
+/** Newest first, one entry per station (see `$lib/radio/history`). */
+history:   [] as RadioHistoryEntry[],
 }, { debounceMs: 3000 });
+
+// A stored blob can carry anything at all under `history` (older app version,
+// interrupted write). Repair it once at load: a non-array there would abort the
+// Radio view's render, and a null would throw on the first station tap.
+radioData.history = normalizeRadioHistory(radioData.history);

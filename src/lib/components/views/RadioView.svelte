@@ -3,11 +3,12 @@
 	import { Capacitor } from '@capacitor/core';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { triggerPlaybackHaptic, triggerToggleHaptic } from '$lib/native/haptics';
-	import { appSettings, radioData, type RadioStation } from '$lib/stores/settings.svelte';
+	import { appSettings, radioData, type RadioHistoryEntry, type RadioStation } from '$lib/stores/settings.svelte';
 	import { mediaEngine, claimAudio, registerAudioSource } from '$lib/stores/mediaEngine.svelte';
 	import { addToast } from '$lib/stores/toastStore.svelte';
+	import { formatRadioPlayedAt, RADIO_HISTORY_LIMIT, recordRadioPlay, removeRadioHistoryEntry } from '$lib/radio/history';
 	import { getListTileToneClasses } from '$lib/utils/listTileTone';
-	import { Search, Radio, Star, Play, Pause, Loader, X, Wifi } from 'lucide-svelte';
+	import { Search, Radio, Star, Play, Pause, Loader, X, Wifi, History } from 'lucide-svelte';
 
 	// ── Playback state ───────────────────────────────────────────
 	let currentStation = $state<RadioStation | null>(null);
@@ -81,6 +82,10 @@
 	function playStation(station: RadioStation) {
 		void triggerPlaybackHaptic(true);
 		currentStation = station;
+		// The tap is the intent, so the station is recorded now rather than when the
+		// stream confirms playback: a station that dies still belongs in history,
+		// the same way a track you started appears in your library's recent list.
+		radioData.history = recordRadioPlay(radioData.history, station, Date.now());
 		// Drop the previous station's song immediately — the first poll of the new
 		// stream would otherwise leave the old title on screen while it buffers.
 		mediaEngine.radioStreamTitle = null;
@@ -263,7 +268,48 @@
 			.filter(Boolean).join(' · ');
 	}
 
-	let activeTab = $state<'favorites' | 'search'>('favorites');
+	// ── History ──────────────────────────────────────────────────
+	function historyDetail(entry: RadioHistoryEntry): string {
+		const times = entry.playCount > 1 ? `played ${entry.playCount}×` : 'played';
+		return `${times} · ${formatRadioPlayedAt(entry.playedAt, nowMs)}`;
+	}
+
+	function removeHistoryEntry(entry: RadioHistoryEntry): void {
+		void triggerToggleHaptic(false);
+		radioData.history = removeRadioHistoryEntry(radioData.history, entry.station.stationuuid);
+	}
+
+	/** Clearing a list is destructive and irreversible, so it takes the app's usual
+	 *  second tap: a sticky toast carrying the action. Not `window.confirm`, which
+	 *  the web shell and the WebView both render badly (see PairsView). */
+	function confirmClearHistory(): void {
+		const count = radioData.history.length;
+		if (count === 0) return;
+		addToast({
+			message: `Clear ${count} played station${count === 1 ? '' : 's'} from history?`,
+			type: 'warning',
+			autoDismissMs: 0,
+			action: {
+				label: 'Clear',
+				handler: () => {
+					radioData.history = [];
+				},
+			},
+		});
+	}
+
+	let activeTab = $state<'favorites' | 'history' | 'search'>('favorites');
+
+	/** Clock for the history rows' "12 min ago" text: refreshed when the tab opens
+	 *  and every minute it stays visible. A backgrounded WebView pauses the timer,
+	 *  so the next tick (or the next open) is what corrects it after a resume. */
+	let nowMs = $state(Date.now());
+	$effect(() => {
+		if (activeTab !== 'history') return;
+		nowMs = Date.now();
+		const interval = setInterval(() => { nowMs = Date.now(); }, 60_000);
+		return () => clearInterval(interval);
+	});
 
 	/** How often the now-playing song is re-read while a station plays. */
 	const NOW_PLAYING_REFRESH_MS = 30_000;
@@ -294,6 +340,17 @@
 			Favorites
 			{#if radioData.favorites.length > 0}
 				<span class="text-xs bg-primary/15 text-primary rounded-full px-1.5">{radioData.favorites.length}</span>
+			{/if}
+		</button>
+		<button
+			class="flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium border-b-2 transition-colors
+				{activeTab === 'history' ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}"
+			onclick={() => (activeTab = 'history')}
+		>
+			<History class="w-4 h-4" />
+			History
+			{#if radioData.history.length > 0}
+				<span class="text-xs bg-primary/15 text-primary rounded-full px-1.5">{radioData.history.length}</span>
 			{/if}
 		</button>
 		<button
@@ -353,6 +410,64 @@
 					{/each}
 				</ul>
 			{/if}
+		</div>
+
+	<!-- ── History tab ──────────────────────────────────────────── -->
+	{:else if activeTab === 'history'}
+		<div class="flex flex-col flex-1 min-h-0">
+			{#if radioData.history.length > 0}
+				<div class="shrink-0 flex items-center justify-between gap-3 px-4 py-2 border-b">
+					<p class="text-xs text-muted-foreground">Newest first · {radioData.history.length} of {RADIO_HISTORY_LIMIT}</p>
+					<Button variant="outline" size="sm" onclick={confirmClearHistory}>Clear</Button>
+				</div>
+			{/if}
+			<div class="flex-1 overflow-y-auto">
+				{#if radioData.history.length === 0}
+					<div class="flex flex-col items-center justify-center h-48 gap-3 text-muted-foreground px-6 text-center">
+						<History class="w-10 h-10 opacity-30" />
+						<p class="text-sm">Nothing played yet.</p>
+						<p class="text-xs">Stations you start appear here, newest first.</p>
+					</div>
+				{:else}
+					<ul class="radio-history-list divide-y">
+						{#each radioData.history as entry (entry.station.stationuuid)}
+							<li class="list-row-surface flex items-center gap-3 px-4 py-3 transition-colors {currentStation?.stationuuid === entry.station.stationuuid ? 'bg-primary/10 ring-1 ring-inset ring-primary/20' : listTileToneClasses.usesTint ? listTileToneClasses.rowClass : ''}">
+								{#if entry.station.favicon}
+									<img src={entry.station.favicon} alt="" loading="lazy" decoding="async" width="40" height="40" class="w-10 h-10 rounded-lg object-cover shrink-0" />
+								{:else}
+									<div class="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
+										<Radio class="w-5 h-5 text-muted-foreground" />
+									</div>
+								{/if}
+								<button
+									class="tap-feedback flex-1 min-w-0 -my-2 -ml-2 rounded-xl px-2 py-2 text-left {listTileToneClasses.usesTint ? listTileToneClasses.actionClass : 'active:bg-accent/80'}"
+									onclick={() => playStation(entry.station)}
+								>
+									<p class="text-[0.95rem] font-semibold leading-tight truncate">{entry.station.name}</p>
+									<p class="text-xs text-muted-foreground truncate">{stationMeta(entry.station)}</p>
+									<p class="text-[11px] text-muted-foreground/80 truncate">{historyDetail(entry)}</p>
+								</button>
+								{#if currentStation?.stationuuid === entry.station.stationuuid && isBuffering}
+									<Loader class="w-5 h-5 animate-spin text-primary shrink-0" />
+								{:else if currentStation?.stationuuid === entry.station.stationuuid && isPlaying}
+									<div class="flex gap-0.5 items-end h-5 shrink-0">
+										{#each [3, 5, 4] as h}
+											<div class="w-1 bg-primary rounded-full animate-pulse" style="height:{h * 4}px"></div>
+										{/each}
+									</div>
+								{/if}
+								<button
+									onclick={() => removeHistoryEntry(entry)}
+									class="w-9 h-9 flex items-center justify-center rounded-full hover:bg-accent text-muted-foreground transition-colors shrink-0"
+									aria-label="Remove {entry.station.name} from history"
+								>
+									<X class="w-4 h-4" />
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
 		</div>
 
 	<!-- ── Search tab ───────────────────────────────────────────── -->
