@@ -647,6 +647,29 @@ test.describe('Windowed browse list', () => {
 			expect(await rows.count()).toBeLessThan(40);
 			await expect(page.getByRole('button', { name: 'Play Track 0000' })).toBeVisible();
 
+			// A step of scroll moves the list by that step and stops. With scroll
+			// anchoring left on, the leading spacer counted as content shifting under
+			// the viewport: each correction crossed the next window boundary and
+			// re-triggered itself, so 150 px of scroll landed 1,950 px down and one
+			// flick of the finger ran the whole folder.
+			const moves = await page.evaluate(async () => {
+				const container = document.querySelector('.browse-list-container') as HTMLElement;
+				const settle = () => new Promise<void>(r => setTimeout(r, 250));
+				const steps: number[] = [];
+				for (let i = 0; i < 6; i++) {
+					const before = container.scrollTop;
+					container.scrollTop = before + 150;
+					await settle();
+					steps.push(Math.round(container.scrollTop - before));
+				}
+				return steps;
+			});
+			expect(moves).toEqual([150, 150, 150, 150, 150, 150]);
+			await page.evaluate(() => {
+				const container = document.querySelector('.browse-list-container') as HTMLElement;
+				container.scrollTop = 0;
+			});
+
 			// The spacers keep the scroll range intact, so the tail is reachable.
 			const scrollHeight = await page.evaluate(() => document.querySelector('.browse-list-container')?.scrollHeight ?? 0);
 			expect(scrollHeight).toBeGreaterThan(120 * 40);

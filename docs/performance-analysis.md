@@ -662,6 +662,18 @@ from 46.6 MB and 16,354 nodes to 7.9 MB and 1,059, and from 86.9 MB and 32,228 n
 on the app-start path, together with M2's fix. Pinned by the "Windowed browse list" test in
 `tests/e2e/music-player.test.ts`, which fails if the slice is replaced by the full list.
 
+The window has one non-obvious requirement: `overflow-anchor: none` on the scroll container. Growing
+the leading spacer leaves every row at the same screen offset, so there is nothing for the browser to
+correct, but scroll anchoring reads the growth as content moving under the viewport and drags
+`scrollTop` forward to compensate. That correction slides the window, which grows the spacer again, so
+the list accelerates away from the finger: six steps of 150 px landed at 150, 150, 150, 150, 1,950 and
+3,000, and one flick ran a 120-row folder to its end. The E2E test now pins each step at 150 px.
+
+The pitch is a single number, read back from the first rendered row, and folder rows measure 76 px
+while file rows measure 75 px. A window that opens on a folder is therefore 1 px per slid row out,
+which costs a nudge of at most the number of folder rows above the window when the list crosses the
+folder/file boundary. Uniform row heights would make the spacers exact.
+
 Two things the window does not fix: a row is still expensive while it is on screen, and the podcast
 and YouTube lists are not windowed at all (M4).
 

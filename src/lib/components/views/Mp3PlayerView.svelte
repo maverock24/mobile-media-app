@@ -2818,9 +2818,17 @@
 	}
 
 	/* The container that holds the list — contain: strict gives the browser a
-	   hard layout boundary so inner reflows don't cascade upward. */
+	   hard layout boundary so inner reflows don't cascade upward.
+
+	   overflow-anchor: none is load-bearing. The window keeps every row's offset
+	   constant as the leading spacer grows, so there is nothing to correct; the
+	   browser instead reads each spacer insertion as content shifting under the
+	   viewport and drags scrollTop forward to compensate. That correction crosses
+	   the next window boundary, which re-triggers it, so one flick of the finger
+	   ran a 120-row list from the top to its end. */
 	.browse-list-container {
 		contain: layout style;
+		overflow-anchor: none;
 	}
 
 	/* ── Player view container — contain: layout style isolates repaints from
