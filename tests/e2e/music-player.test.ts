@@ -621,3 +621,44 @@ test.describe('Hidden deck footprint', () => {
 		}
 	});
 });
+
+/**
+ * The browse list is windowed: only the rows around the viewport exist, and the
+ * spacers above and below carry the rest of the scroll height. One rendered row
+ * costs 80-120 KB of heap, so a 500-file folder used to hold ~40 MB of row state
+ * for a screenful of content (docs/performance-analysis.md, M1).
+ */
+test.describe('Windowed browse list', () => {
+	test('renders only the visible rows and still reaches the last file', async ({ page }) => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-window-'));
+		const total = 120;
+		for (let i = 0; i < total; i++) {
+			createMinimalMp3(`Track ${String(i).padStart(4, '0')}.mp3`, dir);
+		}
+
+		try {
+			await page.goto('/');
+			await waitForHydration(page);
+			await loadMp3Folder(page, dir);
+			const rows = page.locator('.browse-list-row');
+			await expect.poll(() => rows.count(), { timeout: 15_000 }).toBeGreaterThan(0);
+
+			// A screenful, not the folder.
+			expect(await rows.count()).toBeLessThan(40);
+			await expect(page.getByRole('button', { name: 'Play Track 0000' })).toBeVisible();
+
+			// The spacers keep the scroll range intact, so the tail is reachable.
+			const scrollHeight = await page.evaluate(() => document.querySelector('.browse-list-container')?.scrollHeight ?? 0);
+			expect(scrollHeight).toBeGreaterThan(120 * 40);
+
+			await page.evaluate(() => {
+				const container = document.querySelector('.browse-list-container');
+				if (container) container.scrollTop = container.scrollHeight;
+			});
+			await expect(page.getByRole('button', { name: 'Play Track 0119' })).toBeVisible({ timeout: 10_000 });
+			expect(await rows.count()).toBeLessThan(40);
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});

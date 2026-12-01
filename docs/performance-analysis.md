@@ -72,7 +72,7 @@ every 3 s (L1) and the web-only canvas redraw per frame (J6).
 | L5 | SAF scan copies the whole array per batch | P2 | APK |
 | L6 | Weather refetches on every tab visit | P2 | APK |
 | L7 | Four small leaks and one dead code path | P3 | mixed |
-| M1 | Every rendered browse row holds ~80-120 KB of V8 heap; a 500-row folder is ~40 MB | P1 | APK |
+| M1 | Every rendered browse row holds ~80-120 KB of V8 heap; a 500-row folder was ~40 MB (fixed by windowing) | P1 | APK |
 | M2 | Both decks render the restored library, so the list is built twice on an app start | P1 | APK |
 | M3 | Replacing a deck's queue dropped its object URLs, retaining whole files (fixed) | P1 | APK |
 | M4 | Full-size artwork decoded into 52 px rows: podcast `artworkUrl600`, YouTube `best_thumbnail` | P2 | APK |
@@ -634,12 +634,15 @@ device's ceiling.
 | 500 files in one folder (500 rows) | 45.8 MB | 16,224 |
 | reload with the library restored, before M2's fix | 51.0 MB | 13,011 |
 | reload with the library restored, after M2's fix | 31.4 MB | 6,590 |
+| 500-track library, after M1's fix (windowed) | 7.9 MB | 1,059 |
+| reload with the library restored, after M1's and M2's fixes | 7.7 MB | 912 |
+| reload, all fixes, measured this morning before any of them | 86.9 MB | 32,228 |
 
 Two negative results, worth having: nothing leaks across tab switches (+0.4 MB over 25) or radio
 station switches (+0.2 MB over 30, one `Audio` element per station but each one torn down). The
 growth is retained size, not a slow drip.
 
-### M1. A rendered browse row costs ~80-120 KB of V8 heap. P1, APK
+### M1. A rendered browse row costs ~80-120 KB of V8 heap. P1, APK (fixed)
 
 Same 500 files, two layouts: as 25 folder rows they cost 2.8 MB, as 500 file rows 41.5 MB. The row
 template itself (`Mp3PlayerView.svelte:2128-2360`) is the cost: a heap snapshot at 300 rows shows
@@ -648,9 +651,19 @@ template itself (`Mp3PlayerView.svelte:2128-2360`) is the cost: a heap snapshot 
 per-row `use:swipeItem` action changed the total by 0.2 MB, so it is the breadth of the row's
 reactive bindings, not one action.
 
-`BROWSE_RENDER_LIMIT` (`Mp3PlayerView.svelte:293`) caps the list at 500 rows, so a flat folder of
-500 files holds ~40 MB of V8 heap and 16k DOM nodes. Reducing this means rendering fewer rows (a
-scroll window), not micro-optimising the row.
+`BROWSE_RENDER_LIMIT` capped the list at 500 rows, so a flat folder of 500 files held ~40 MB of V8
+heap and 16k DOM nodes. Micro-optimising the row is not the lever: removing the per-row
+`use:swipeItem` action changed the total by 0.2 MB.
+
+The list is now windowed. Only the rows around the viewport plus eight of overscan are rendered, at a
+row pitch read back from a rendered row, with a spacer above and below carrying the rest of the scroll
+height, so the scrollbar keeps its size and every entry stays reachable. The same 500-file folder went
+from 46.6 MB and 16,354 nodes to 7.9 MB and 1,059, and from 86.9 MB and 32,228 nodes to 7.7 MB and 912
+on the app-start path, together with M2's fix. Pinned by the "Windowed browse list" test in
+`tests/e2e/music-player.test.ts`, which fails if the slice is replaced by the full list.
+
+Two things the window does not fix: a row is still expensive while it is on screen, and the podcast
+and YouTube lists are not windowed at all (M4).
 
 ### M2. Both decks build the restored list, halving that is free. P1, APK (fixed)
 

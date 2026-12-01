@@ -296,10 +296,9 @@
 		return browseNavigation.browseEntries.filter(e => e.kind === 'file' && e.name.toLowerCase().includes(query));
 	});
 
-	// When browsing without a search filter, cap the rendered DOM at the same
-	// limit to keep layout/paint costs bounded even for very large folders.
-	// The full list is still available for selection and playback; this only
-	// limits what's in the DOM at once.
+	// When browsing without a search filter, cap the list at 500 entries. The cap
+	// predates windowing and still bounds how much the list can scroll through on a
+	// huge folder; only the visible rows are in the DOM either way.
 	const BROWSE_RENDER_LIMIT = 500;
 	const renderableEntries = $derived(
 		debouncedSearchQuery.trim().length === 0 && filteredEntries.length > BROWSE_RENDER_LIMIT
@@ -309,6 +308,37 @@
 	const entriesRenderCount = $derived(renderableEntries.length);
 	const hasMoreEntries = $derived(filteredEntries.length > entriesRenderCount);
 	const selectedBrowseCount = $derived(selectedBrowseFileKeys.length);
+
+	// ── Browse list window ──
+	// Every rendered row costs 80-120 KB of heap and ~30 DOM nodes (a heap
+	// snapshot at 300 rows: 218k objects, 105k contexts, 63 anchor comments per
+	// row), so a flat 500-file folder used to hold ~40 MB of row state for roughly
+	// twenty rows' worth of screen. Only the visible rows plus an overscan band are
+	// rendered; the two spacers carry the rest of the scroll height, so every entry
+	// stays reachable and the scrollbar keeps its size.
+	//
+	// Rows are two single-line paragraphs in a fixed box, so the list can be
+	// windowed at a constant pitch instead of measuring each row. The pitch is read
+	// back from a rendered row once, so a font or theme change cannot desynchronise
+	// the spacers from the rows.
+	const BROWSE_ROW_OVERSCAN = 8;
+	const BROWSE_DEFAULT_ROW_HEIGHT = 56;
+	let browseRowHeight = $state(BROWSE_DEFAULT_ROW_HEIGHT);
+	let browseScrollTop = $state(0);
+	let browseViewportHeight = $state(0);
+	let browseListEl: HTMLDivElement | undefined = $state();
+
+	const browseWindow = $derived.by(() => {
+		const total = renderableEntries.length;
+		if (total === 0) return { first: 0, last: 0, leading: 0, trailing: 0 };
+		const pitch = Math.max(24, browseRowHeight);
+		const viewport = browseViewportHeight > 0 ? browseViewportHeight : 600;
+		const first = Math.max(0, Math.floor(browseScrollTop / pitch) - BROWSE_ROW_OVERSCAN);
+		const count = Math.ceil(viewport / pitch) + BROWSE_ROW_OVERSCAN * 2;
+		const last = Math.min(total, first + count);
+		return { first, last, leading: first * pitch, trailing: (total - last) * pitch };
+	});
+	const browseVisibleEntries = $derived(renderableEntries.slice(browseWindow.first, browseWindow.last));
 
 	// Kick off a full library scan the first time the user searches while the
 	// index is empty — without this, global search only sees the current
@@ -1787,6 +1817,42 @@
 		return () => window.removeEventListener(LIBRARY_RESCAN_EVENT, onRescan);
 	});
 
+	// ── Browse list window: track scroll position, viewport size and row pitch ──
+	// One listener pair for the whole list; the scroll callback only reads layout
+	// and writes the window inputs, so it never re-enters the render that drew it.
+	$effect(() => {
+		const el = browseListEl;
+		if (!el) return;
+		let frame = 0;
+		const read = () => {
+			frame = 0;
+			browseScrollTop = el.scrollTop;
+			browseViewportHeight = el.clientHeight;
+			const row = el.querySelector('.browse-list-row');
+			if (row instanceof HTMLElement && row.offsetHeight > 0) browseRowHeight = row.offsetHeight;
+		};
+		const onScroll = () => { if (frame === 0) frame = requestAnimationFrame(read); };
+		read();
+		el.addEventListener('scroll', onScroll, { passive: true });
+		const observer = new ResizeObserver(read);
+		observer.observe(el);
+		return () => {
+			el.removeEventListener('scroll', onScroll);
+			observer.disconnect();
+			if (frame !== 0) cancelAnimationFrame(frame);
+		};
+	});
+
+	// A new folder, a new filter or the favourites view starts at the top: the
+	// spacers describe a list that no longer exists otherwise.
+	$effect(() => {
+		void browsePath.join('\u0000');
+		void debouncedSearchQuery;
+		void musicFavorites.shown;
+		browseScrollTop = 0;
+		if (browseListEl) browseListEl.scrollTop = 0;
+	});
+
 	$effect(() => { return () => { player.destroy(); audioCtx?.close(); }; });
 </script>
 
@@ -2059,7 +2125,7 @@
 		{/if}
 
 		<!-- Entry list -->
-		<div class="flex-1 overflow-y-auto min-h-0 browse-list-container">
+		<div class="flex-1 overflow-y-auto min-h-0 browse-list-container" bind:this={browseListEl}>
 
 			{#if musicFavorites.shown}
 				{#if filteredFavoriteTracks.length === 0}
@@ -2141,7 +2207,11 @@
 					{/if}
 				</p>
 			{:else}
-				{#each renderableEntries as entry}
+				{#if browseWindow.leading > 0}
+					<!-- Spacer: the rows above the window, at the list's own pitch. -->
+					<div style="height:{browseWindow.leading}px" aria-hidden="true"></div>
+				{/if}
+				{#each browseVisibleEntries as entry}
 					{#if entry.kind === 'folder'}
 					{@const folderKey = [...browsePath, entry.name].join('/')}
 					<!-- Folder row -->
@@ -2346,6 +2416,10 @@
 					</div>
 					{/if}
 				{/each}
+				{#if browseWindow.trailing > 0}
+					<!-- Spacer: the rows below the window, so all entries stay reachable. -->
+					<div style="height:{browseWindow.trailing}px" aria-hidden="true"></div>
+				{/if}
 				{#if hasMoreEntries}
 					<p class="text-center text-muted-foreground text-xs py-4 border-t border-border/50">
 						Showing {entriesRenderCount} of {filteredEntries.length} files
@@ -2734,9 +2808,10 @@
      YouTube audio elements. The toolbar button above only requests it opens. -->
 
 <style>
-	/* ── Virtualized list rows — content-visibility: auto tells the browser to skip
-	   layout/paint for off-screen rows. contain-intrinsic-size gives the scrollbar
-	   a reasonable estimate before rows are measured. ── */
+	/* ── Row paint containment. The browse list is windowed, so only the rows around
+	   the viewport are in the DOM; content-visibility still trims layout/paint for a
+	   row that scrolls just outside it, and contain-intrinsic-size gives the
+	   browser a height estimate before a new row is laid out. ── */
 	.browse-list-row {
 		content-visibility: auto;
 		contain-intrinsic-size: auto 56px;
