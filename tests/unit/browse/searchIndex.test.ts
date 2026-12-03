@@ -3,6 +3,8 @@ import type { StoredAudioFile } from '$lib/models/music';
 import {
 	buildSearchIndex,
 	createSearchIndex,
+	fileHaystack,
+	mergeSearchIndex,
 	updateSearchIndex,
 	type SearchIndex,
 } from '$lib/browse/searchIndex';
@@ -11,6 +13,7 @@ import {
 // `allFiles.length`. A revision that did not move is a no-op; a revision that
 // moved is a merge only when the new list is a strict append of the old one and
 // a rebuild otherwise. Every publish in `deviceLibrary.svelte.ts` bumps it.
+// The index stores the library's own rows, so the file objects are the identity.
 
 const native = (name: string): StoredAudioFile => ({
 	source: 'native',
@@ -20,7 +23,7 @@ const native = (name: string): StoredAudioFile => ({
 	mimeType: 'audio/mpeg',
 });
 
-const names = (index: SearchIndex) => index.entries.map((e) => e.file.name);
+const names = (index: SearchIndex) => index.entries.map((f) => f.name);
 
 /** The first build: no previous revision, so the whole list is indexed. */
 const build = (files: StoredAudioFile[], revision = 1): SearchIndex =>
@@ -54,27 +57,29 @@ describe('search index', () => {
 	});
 
 	it('an append still merges instead of rebuilding', () => {
-		// A rebuild sorts the whole array again and hands back fresh entry objects.
-		// A merge keeps the entries that were already indexed, by identity.
+		// The update lands on the merge branch and the tail is sorted into place.
+		// Row identity is asserted on `mergeSearchIndex` below, where it still says
+		// something: a rebuild now hands back the same row objects too.
 		const files = [native('a.mp3'), native('c.mp3')];
 		const first = build(files, 1);
 		const appended = updateSearchIndex(first, [...files, native('d.mp3')], 2, 'filename');
 
 		expect(names(appended)).toEqual(['a.mp3', 'c.mp3', 'd.mp3']);
-		expect(appended.entries[0]).toBe(first.entries[0]);
-		expect(appended.entries[1]).toBe(first.entries[1]);
 		expect(appended.entries.length).toBe(3);
 		expect(appended.revision).toBe(2);
 	});
 
 	it('a merge keeps the index ordered, not just appended', () => {
 		// The merged comparator uses `{ numeric: true }`, so the new batch lands in
-		// its sorted position instead of after the existing entries.
-		const files = [native('a.mp3'), native('c.mp3')];
-		const first = build(files, 1);
-		const merged = updateSearchIndex(first, [...files, native('b.mp3')], 2, 'filename');
+		// its sorted position instead of after the existing entries. The existing
+		// rows come through by identity, which is the contract the strict-append
+		// rule and `allFiles === index.files` both rely on.
+		const existing = [native('a.mp3'), native('c.mp3')];
+		const merged = mergeSearchIndex(existing, [native('d.mp3'), native('b.mp3')], 'filename');
 
-		expect(names(merged)).toEqual(['a.mp3', 'b.mp3', 'c.mp3']);
+		expect(merged.map((f) => f.name)).toEqual(['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3']);
+		expect(merged[0]).toBe(existing[0]);
+		expect(merged[2]).toBe(existing[1]);
 	});
 
 	it('a rebuild produces a sorted index with name, title and artist in the haystack', () => {
@@ -91,11 +96,12 @@ describe('search index', () => {
 			'Track 10.mp3',
 		]);
 
-		const entry = index.entries[0];
-		expect(entry.haystack).toBe('some artist - some title.mp3 some title some artist');
-		expect(entry.haystack).toContain('some artist');
-		expect(entry.haystack).toContain('some title');
-		expect(entry.haystack).toBe(entry.haystack.toLowerCase());
+		// The haystack is no longer stored: it is built per file when searched.
+		const haystack = fileHaystack(index.entries[0]);
+		expect(haystack).toBe('some artist - some title.mp3 some title some artist');
+		expect(haystack).toContain('some artist');
+		expect(haystack).toContain('some title');
+		expect(haystack).toBe(haystack.toLowerCase());
 	});
 
 	it('a shrink resets the index', () => {
@@ -118,12 +124,10 @@ describe('search index', () => {
 		const byTitle = updateSearchIndex(first, files, 1, 'title');
 
 		// Filename order is `aaa - zzz` first; title order is `aaa` before `zzz`, so
-		// the same two files come back reversed.
+		// the same two files come back reversed. A no-op would keep the old order.
 		expect(names(byTitle)).toEqual(['bbb - aaa.mp3', 'aaa - zzz.mp3']);
 		expect(byTitle.sortOrder).toBe('title');
 		expect(byTitle.revision).toBe(1);
-		// A rebuild, not a merge of the old entries: they are in the old order.
-		expect(byTitle.entries[0]).not.toBe(first.entries[0]);
 	});
 
 	it('an unchanged sort order keeps the no-op fast path', () => {
@@ -136,6 +140,6 @@ describe('search index', () => {
 	it('buildSearchIndex sorts a single batch on its own', () => {
 		const entries = buildSearchIndex([native('b.mp3'), native('a.mp3')], 'filename');
 
-		expect(entries.map((e) => e.file.name)).toEqual(['a.mp3', 'b.mp3']);
+		expect(entries.map((f) => f.name)).toEqual(['a.mp3', 'b.mp3']);
 	});
 });

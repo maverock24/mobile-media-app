@@ -20,17 +20,24 @@
  * index built under one order is wrong under another even when the list and the
  * revision are untouched (the user changed the order in Settings). A changed order
  * rebuilds: the existing entries are in the old order, so there is nothing to merge.
+ *
+ * The entries are the library's own rows, sorted — no wrapper, no stored haystack.
+ * A search builds the haystack per file while it scans (`fileHaystack`), so the
+ * index costs one pointer per file and nothing more.
+ *
+ * The merge is a sort-avoidance path only: it keeps an incremental scan from
+ * re-sorting the whole growing array on every batch. Since build and merge now
+ * hand back the same row objects, a caller cannot tell the two apart, and the
+ * tests can no longer see the difference either — they pin the merge through
+ * `mergeSearchIndex` directly.
  */
 import { parseFilename, sortFiles, type StoredAudioFile } from '$lib/models/music';
 
 export type SearchIndexSortOrder = 'filename' | 'title' | 'artist';
 
-/** A file paired with its lowercase `name title artist` haystack. */
-export type SearchIndexEntry = { file: StoredAudioFile; haystack: string };
-
 /** The index, the publish revision it is current for, and the list behind it. */
 export type SearchIndex = {
-	entries: SearchIndexEntry[];
+	entries: StoredAudioFile[];
 	revision: number;
 	files: StoredAudioFile[];
 	/** The order `entries` is sorted under. `null` on an empty index, so the first
@@ -51,31 +58,28 @@ export function fileHaystack(file: StoredAudioFile): string {
 	return `${file.name} ${title} ${artist}`.toLowerCase();
 }
 
-/** Sort the whole array and build a haystack per file. */
+/** Sort the whole array. */
 export function buildSearchIndex(
 	allFiles: StoredAudioFile[],
 	sortOrder: SearchIndexSortOrder,
-): SearchIndexEntry[] {
-	return sortFiles(allFiles, sortOrder).map((f) => ({ file: f, haystack: fileHaystack(f) }));
+): StoredAudioFile[] {
+	return sortFiles(allFiles, sortOrder);
 }
 
 /** Sort an incoming batch and merge it into the pre-sorted index. */
 export function mergeSearchIndex(
-	existing: SearchIndexEntry[],
+	existing: StoredAudioFile[],
 	incoming: StoredAudioFile[],
 	sortOrder: SearchIndexSortOrder,
-): SearchIndexEntry[] {
-	const newEntries = sortFiles(incoming, sortOrder).map((f) => ({
-		file: f,
-		haystack: fileHaystack(f),
-	}));
+): StoredAudioFile[] {
+	const newEntries = sortFiles(incoming, sortOrder);
 	// Merge the pre-sorted index with the new sorted batch
 	const merged = new Array(existing.length + newEntries.length);
 	let ei = 0, ii = 0, mi = 0;
-	const getKey = (entry: { file: StoredAudioFile }) => {
-		if (sortOrder === 'title') return parseFilename(entry.file.name).title;
-		if (sortOrder === 'artist') return parseFilename(entry.file.name).artist;
-		return entry.file.name;
+	const getKey = (file: StoredAudioFile) => {
+		if (sortOrder === 'title') return parseFilename(file.name).title;
+		if (sortOrder === 'artist') return parseFilename(file.name).artist;
+		return file.name;
 	};
 	while (ei < existing.length && ii < newEntries.length) {
 		const aKey = getKey(existing[ei]);

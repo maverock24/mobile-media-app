@@ -81,6 +81,7 @@
 	} from '$lib/browse/folderScan';
 	import {
 		createSearchIndex,
+		fileHaystack,
 		updateSearchIndex
 	} from '$lib/browse/searchIndex';
 	import { appSettings, musicSettings } from '$lib/stores/settings.svelte';
@@ -260,12 +261,12 @@
 		_lastFilterNonEmpty = hasFilter;
 	});
 
-	// Search index: sorted files + lowercase haystacks. Built incrementally
-	// across batch loads so sortFiles + parseFilename don't re-run over the
-	// entire growing array on every incremental library scan batch. The build,
-	// merge and rebuild rules live in `$lib/browse/searchIndex` so they can be
-	// unit-tested; this effect only supplies the reactive reads, including the
-	// publish revision that keys the rule.
+	// Search index: the library's files, sorted. Built incrementally across
+	// batch loads so sortFiles doesn't re-run over the entire growing array on
+	// every incremental library scan batch. The build, merge and rebuild rules
+	// live in `$lib/browse/searchIndex` so they can be unit-tested; this effect
+	// only supplies the reactive reads, including the publish revision that keys
+	// the rule.
 	let _searchIndex = createSearchIndex();
 	$effect(() => {
 		_searchIndex = updateSearchIndex(_searchIndex, allFiles, libraryRevision, musicSettings.sortOrder);
@@ -285,8 +286,10 @@
 
 		if (searchIndex.length > 0) {
 			const out: BrowseEntry[] = [];
-			for (const { file, haystack } of searchIndex) {
-				if (haystack.includes(query)) {
+			// The haystack is built here, per file, so the index stores no derived
+			// string per row (D2/D9). Only the files the scan reaches pay for it.
+			for (const file of searchIndex) {
+				if (fileHaystack(file).includes(query)) {
 					out.push({ kind: 'file', file });
 					if (out.length >= SEARCH_RESULT_LIMIT) break;
 				}
