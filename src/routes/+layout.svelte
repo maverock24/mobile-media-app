@@ -33,6 +33,57 @@
 		ScreenDim.disable().catch(() => {});
 	}
 
+	// ── Inactivity reporting ──
+	// The native plugin only observes MotionEvents, and the soft keyboard is a
+	// separate window that never delivers touches to the app — so typing would not
+	// reset the timer and the screen dimmed mid-sentence. Report web-layer activity
+	// (typing, scrolling, taps) as well. Throttled to one bridge call per window,
+	// with a trailing call so the last event of a burst still pushes the deadline out.
+	const ACTIVITY_THROTTLE_MS = 250;
+	let lastActivityNotifyAt = 0;
+	let activityTrailingTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function reportScreenDimActivity() {
+		if (!Capacitor.isNativePlatform()) return;
+		if (appSettings.screenDimDelay <= 0) return;
+		const elapsed = Date.now() - lastActivityNotifyAt;
+		if (elapsed >= ACTIVITY_THROTTLE_MS) {
+			lastActivityNotifyAt = Date.now();
+			ScreenDim.notifyActivity().catch(() => {});
+			return;
+		}
+		if (activityTrailingTimer !== null) return;
+		activityTrailingTimer = setTimeout(() => {
+			activityTrailingTimer = null;
+			lastActivityNotifyAt = Date.now();
+			ScreenDim.notifyActivity().catch(() => {});
+		}, ACTIVITY_THROTTLE_MS - elapsed);
+	}
+
+	// Capture phase so inner scroll containers and inputs are observed even when a
+	// component stops propagation. All handlers are passive — none consume the event.
+	const ACTIVITY_EVENTS: (keyof DocumentEventMap)[] = [
+		'pointerdown', 'touchstart', 'keydown', 'keyup',
+		'beforeinput', 'input', 'compositionupdate', 'wheel', 'scroll'
+	];
+
+	function trackScreenDimActivity(): () => void {
+		if (!Capacitor.isNativePlatform()) return () => {};
+		const options: AddEventListenerOptions = { capture: true, passive: true };
+		for (const type of ACTIVITY_EVENTS) {
+			document.addEventListener(type, reportScreenDimActivity, options);
+		}
+		return () => {
+			if (activityTrailingTimer !== null) {
+				clearTimeout(activityTrailingTimer);
+				activityTrailingTimer = null;
+			}
+			for (const type of ACTIVITY_EVENTS) {
+				document.removeEventListener(type, reportScreenDimActivity, options);
+			}
+		};
+	}
+
 	// ── React to setting changes (user adjusts dim delay or turns it off) ──
 	$effect(() => {
 		void appSettings.screenDimDelay; // read the reactive value so $effect re-runs on change
@@ -52,25 +103,34 @@
 
 		// Initial dimmer setup
 		applyScreenDim();
+		const stopTrackingActivity = trackScreenDimActivity();
 
 		// ── Lifecycle: disable dimmer when app goes to background, re-enable on return ──
 		// Capacitor fires 'pause'/'resume' on Android activity lifecycle changes.
 		// Web falls back to visibilitychange for browser tab focus tracking.
 		const handlePause = () => disableScreenDim();
 		const handleResume = () => enableScreenDim();
+		const handleVisibilityChange = () => {
+			if (document.visibilityState === 'visible') {
+				enableScreenDim();
+			} else {
+				disableScreenDim();
+			}
+		};
 
 		if (Capacitor.isNativePlatform()) {
 			document.addEventListener('pause', handlePause);
 			document.addEventListener('resume', handleResume);
 		} else {
-			document.addEventListener('visibilitychange', () => {
-				if (document.visibilityState === 'visible') {
-					enableScreenDim();
-				} else {
-					disableScreenDim();
-				}
-			});
+			document.addEventListener('visibilitychange', handleVisibilityChange);
 		}
+
+		return () => {
+			stopTrackingActivity();
+			document.removeEventListener('pause', handlePause);
+			document.removeEventListener('resume', handleResume);
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
+		};
 	});
 </script>
 

@@ -87,6 +87,23 @@ public class ScreenDimPlugin extends Plugin {
         });
     }
 
+    /**
+     * Reset the inactivity timer from the web layer.
+     *
+     * The touch interceptor only sees MotionEvents. The soft keyboard is a separate
+     * window, so typing in a text field never produces a touch on this activity and
+     * did not reset the timer — the screen dimmed mid-sentence. The web layer calls
+     * this for keyboard/input/scroll events; it restores brightness if the overlay is
+     * already showing and restarts the countdown.
+     */
+    @PluginMethod
+    public void notifyActivity(PluginCall call) {
+        if (enabled) {
+            handleUserInteraction();
+        }
+        call.resolve();
+    }
+
     private void disableInternal() {
         if (!enabled) return;
         enabled = false;
@@ -159,7 +176,8 @@ public class ScreenDimPlugin extends Plugin {
 
     private void showOverlay() {
         if (!enabled || dimOverlay != null) return;
-        Log.d("DEBUG-dim", "showOverlay (DIM FIRED)");        try {
+        Log.d("DEBUG-dim", "showOverlay (DIM FIRED)");
+        try {
             ViewGroup root = getActivity().findViewById(android.R.id.content);
             if (root == null) return;
 
@@ -205,8 +223,8 @@ public class ScreenDimPlugin extends Plugin {
 
     private void handleUserInteraction() {
         if (!enabled) return;
-        Log.d("DEBUG-dim", "user touched dim overlay -> restore + reschedule");
-        // Remove the dim overlay (user touched the dim screen) and reschedule timer
+        Log.d("DEBUG-dim", "activity -> restore + reschedule");
+        // Remove the dim overlay (if shown) and restart the countdown
         removeOverlay();
         scheduleDim();
     }
