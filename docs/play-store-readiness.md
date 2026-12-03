@@ -25,14 +25,27 @@ pipeline for the self-hosted channel. **Confirm at upload.**
 other than Play. Ship a Play flavor with the updater compiled out and the permission
 removed, and keep the current channel for the direct APK. **Confirm at upload.**
 
-### B3. The Drive scope is the restricted one.
+### B3. The Drive scope is the restricted one. **Decided: narrow it.**
 
 `src/lib/google-drive.ts:18` requests `https://www.googleapis.com/auth/drive`, and the
 comment above it calls it a restricted scope. Google treats `drive` as restricted
 (verification plus a CASA security assessment), `drive.readonly` as sensitive
-(verification), and `drive.file` as the narrow one. Decide before listing: stay on
-`drive.file` and `drive.readonly` and drop the delete path that needs full `drive`, or
-budget for the assessment. This is the single most expensive item in the list.
+(verification), and `drive.file` as the narrow one.
+
+The owner chose the narrow path on 2026-12-03: `drive.file` and `drive.readonly` only,
+no assessment. The work that follows from it:
+
+- `GOOGLE_DRIVE_AUTH_SCOPE` (`google-drive.ts:19`) drops to the
+  `drive.readonly` + `drive.file` pair, and `GOOGLE_DRIVE_DELETE_SCOPE` goes away.
+- `googleDriveSession.svelte.ts:78` gates a delete capability on that scope; it becomes
+  the `drive.file` capability (delete works for files this app created or opened, not for
+  arbitrary files in the user's Drive).
+- The native flow passes the same scope list to Play Services
+  (`google-drive-native.ts:5`), so the Android OAuth client's scopes and the consent screen
+  in Google Cloud must be narrowed to match, or consent fails at runtime.
+- Anything that offers "delete any Drive file" in the UI needs reviewing so it reflects the
+  narrower promise rather than failing with a 403 after consent.
+
 **Confirm at upload.**
 
 ### B4. Cleartext traffic is enabled for no reason.
@@ -73,6 +86,12 @@ cannot break it silently.
 
 ## Fixed today
 
+- A media notification appeared on every cold start, before anything had played, because
+  the playback service started from the restored track's metadata. It now starts on the
+  first play (`055e1b3`).
+- Release builds carried the `DEBUG-dim` trace on every touch and four background-resume
+  console lines; both are out of release now, and the console trace stays available in dev
+  (`9ab9710`).
 - The splash screen. The launch theme inherited `Theme.SplashScreen` but only set
   `android:background` to a bitmap, with no `windowSplashScreenBackground`, no icon and no
   `postSplashScreenTheme`, so the activity kept the launch theme for the whole session and
