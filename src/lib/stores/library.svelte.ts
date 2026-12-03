@@ -14,4 +14,4 @@ export type StoredAudioFile =
 
 export type BrowseEntry =
 	| { kind: 'folder'; name: string; count: number }
-	| { kind: 'file'; name: string; file: StoredAudioFile };
+	| { kind: 'file'; file: StoredAudioFile };

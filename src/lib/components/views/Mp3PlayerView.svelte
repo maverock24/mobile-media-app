@@ -287,13 +287,13 @@
 			const out: BrowseEntry[] = [];
 			for (const { file, haystack } of searchIndex) {
 				if (haystack.includes(query)) {
-					out.push({ kind: 'file', name: file.name, file });
+					out.push({ kind: 'file', file });
 					if (out.length >= SEARCH_RESULT_LIMIT) break;
 				}
 			}
 			return out;
 		}
-		return browseNavigation.browseEntries.filter(e => e.kind === 'file' && e.name.toLowerCase().includes(query));
+		return browseNavigation.browseEntries.filter(e => e.kind === 'file' && e.file.name.toLowerCase().includes(query));
 	});
 
 	// When browsing without a search filter, cap the list at 500 entries. The cap
@@ -2385,13 +2385,13 @@
 							onpointerleave={handleBrowseFilePressEnd}
 							onpointercancel={handleBrowseFilePressEnd}
 							oncontextmenu={(event) => event.preventDefault()}
-							aria-label="Play {entry.name}"
+							aria-label="Play {entry.file.name}"
 							aria-pressed={isSelected}
 							aria-current={isCurrentTrack ? 'true' : undefined}
 						>
 							<div class="flex-1 min-w-0">
-								<p class="font-semibold text-[0.95rem] leading-tight title-marquee {isCurrentTrack ? 'is-active' : ''}"><span class="title-marquee-inner" data-text={parseFilename(entry.name).title}>{parseFilename(entry.name).title}</span></p>
-								<p class="text-xs text-muted-foreground truncate">{parseFilename(entry.name).artist}</p>
+								<p class="font-semibold text-[0.95rem] leading-tight title-marquee {isCurrentTrack ? 'is-active' : ''}"><span class="title-marquee-inner" data-text={parseFilename(entry.file.name).title}>{parseFilename(entry.file.name).title}</span></p>
+								<p class="text-xs text-muted-foreground truncate">{parseFilename(entry.file.name).artist}</p>
 							</div>
 							{#if isSelected}
 								<div class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary shrink-0">Loop</div>
@@ -2407,7 +2407,7 @@
 								event.stopPropagation();
 								favoriteTracks.toggleFavoriteTrack(entry.file);
 							}}
-							aria-label={`${favoriteTracks.isFavoriteTrack(entry.file) ? 'Remove' : 'Add'} ${parseFilename(entry.name).title} ${favoriteTracks.isFavoriteTrack(entry.file) ? 'from' : 'to'} favorite tracks`}
+							aria-label={`${favoriteTracks.isFavoriteTrack(entry.file) ? 'Remove' : 'Add'} ${parseFilename(entry.file.name).title} ${favoriteTracks.isFavoriteTrack(entry.file) ? 'from' : 'to'} favorite tracks`}
 							title={favoriteTracks.isFavoriteTrack(entry.file) ? 'Remove from favorite tracks' : 'Add to favorite tracks'}
 						>
 							<Star class="w-5 h-5" fill={favoriteTracks.isFavoriteTrack(entry.file) ? 'currentColor' : 'none'} />

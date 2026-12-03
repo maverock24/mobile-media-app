@@ -28,7 +28,13 @@ const drive = (name: string, relPath?: string): StoredAudioFile => ({
 });
 
 function fileNames(entries: BrowseEntry[]): string[] {
-	return entries.map((e) => e.name);
+	return entries.map((e) => (e.kind === 'folder' ? e.name : e.file.name));
+}
+
+/** The file arm of an entry, asserted at runtime: a file row carries its name on `file`. */
+function asFile(entry: BrowseEntry): Extract<BrowseEntry, { kind: 'file' }> {
+	if (entry.kind !== 'file') throw new Error(`expected a file entry, got a ${entry.kind}`);
+	return entry;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -93,9 +99,9 @@ describe('buildBrowseEntries', () => {
 
 	it('shows folders with counts at root', () => {
 		const files = [
-			web('f1/a.mp3', 'f1/a.mp3'),
-			web('f1/b.mp3', 'f1/b.mp3'),
-			web('f2/c.mp3', 'f2/c.mp3'),
+			web('a.mp3', 'f1/a.mp3'),
+			web('b.mp3', 'f1/b.mp3'),
+			web('c.mp3', 'f2/c.mp3'),
 		];
 		const entries = buildBrowseEntries(files, []);
 		const folders = entries.filter((e) => e.kind === 'folder');
@@ -108,9 +114,9 @@ describe('buildBrowseEntries', () => {
 
 	it('navigating into a folder shows its direct children', () => {
 		const files = [
-			web('f1/a.mp3', 'f1/a.mp3'),
-			web('f1/b.mp3', 'f1/b.mp3'),
-			web('f1/sub/x.mp3', 'f1/sub/x.mp3'),
+			web('a.mp3', 'f1/a.mp3'),
+			web('b.mp3', 'f1/b.mp3'),
+			web('x.mp3', 'f1/sub/x.mp3'),
 		];
 		const entries = buildBrowseEntries(files, ['f1']);
 		// Folders first (sorted), then files (sorted)
@@ -120,8 +126,8 @@ describe('buildBrowseEntries', () => {
 
 	it('navigating into a subfolder shows its files', () => {
 		const files = [
-			web('f1/sub/x.mp3', 'f1/sub/x.mp3'),
-			web('f1/sub/y.mp3', 'f1/sub/y.mp3'),
+			web('x.mp3', 'f1/sub/x.mp3'),
+			web('y.mp3', 'f1/sub/y.mp3'),
 		];
 		const entries = buildBrowseEntries(files, ['f1', 'sub']);
 		expect(fileNames(entries)).toEqual(['x.mp3', 'y.mp3']);
@@ -130,9 +136,9 @@ describe('buildBrowseEntries', () => {
 
 	it('deeply nested path shows correct children', () => {
 		const files = [
-			web('a/b/c/d.mp3', 'a/b/c/d.mp3'),
-			web('a/b/c/e.mp3', 'a/b/c/e.mp3'),
-			web('a/b/c/f/g.mp3', 'a/b/c/f/g.mp3'),
+			web('d.mp3', 'a/b/c/d.mp3'),
+			web('e.mp3', 'a/b/c/e.mp3'),
+			web('g.mp3', 'a/b/c/f/g.mp3'),
 		];
 		const entries = buildBrowseEntries(files, ['a', 'b', 'c']);
 		const fileEntries = entries.filter((e) => e.kind === 'file');
@@ -148,11 +154,11 @@ describe('buildBrowseEntries', () => {
 		const files = [
 			web('10-file.mp3', '10-file.mp3'),
 			web('1-file.mp3', '1-file.mp3'),
-			web('2-folder/x.mp3', '2-folder/x.mp3'),
-			web('a-folder/x.mp3', 'a-folder/x.mp3'),
+			web('x.mp3', '2-folder/x.mp3'),
+			web('x.mp3', 'a-folder/x.mp3'),
 		];
 		const entries = buildBrowseEntries(files, []);
-		const names = entries.map((e) => e.name);
+		const names = fileNames(entries);
 		// Folders first, then files, each sorted numerically
 		expect(names).toEqual(['2-folder', 'a-folder', '1-file.mp3', '10-file.mp3']);
 	});
@@ -167,8 +173,8 @@ describe('buildBrowseEntries', () => {
 
 	it('files outside the path prefix are excluded', () => {
 		const files = [
-			web('a/x.mp3', 'a/x.mp3'),
-			web('b/y.mp3', 'b/y.mp3'),
+			web('x.mp3', 'a/x.mp3'),
+			web('y.mp3', 'b/y.mp3'),
 		];
 		const entries = buildBrowseEntries(files, ['a']);
 		expect(fileNames(entries)).toEqual(['x.mp3']);
@@ -178,7 +184,7 @@ describe('buildBrowseEntries', () => {
 		// A file named exactly as the folder: f1.mp3 in root, browsing f1/
 		const files = [
 			web('f1.mp3', 'f1.mp3'),  // This is a file AT root, not inside f1/
-			web('f1/x.mp3', 'f1/x.mp3'),
+			web('x.mp3', 'f1/x.mp3'),
 		];
 		const entries = buildBrowseEntries(files, ['f1']);
 		expect(fileNames(entries)).toEqual(['x.mp3']);
@@ -200,7 +206,7 @@ describe('buildBrowseEntries', () => {
 		};
 		const entries = buildBrowseEntries([file], []);
 		expect(entries).toHaveLength(1);
-		expect(entries[0].name).toBe('song.mp3');
+		expect(asFile(entries[0]).file.name).toBe('song.mp3');
 	});
 
 	it('handles mixed source types', () => {
@@ -230,16 +236,16 @@ describe('buildBrowseEntries', () => {
 
 	it('does not throw on very deep paths', () => {
 		const deep = 'a/b/c/d/e/f/g/h/i/j/k.mp3';
-		const files = [web(deep, deep)];
+		const files = [web('k.mp3', deep)];
 		const entries = buildBrowseEntries(files, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
 		expect(entries).toHaveLength(1);
-		expect(entries[0].name).toBe('k.mp3');
+		expect(asFile(entries[0]).file.name).toBe('k.mp3');
 	});
 
 	it('handles duplicate file names in different folders', () => {
 		const files = [
-			web('f1/song.mp3', 'f1/song.mp3'),
-			web('f2/song.mp3', 'f2/song.mp3'),
+			web('song.mp3', 'f1/song.mp3'),
+			web('song.mp3', 'f2/song.mp3'),
 		];
 		const entries = buildBrowseEntries(files, []);
 		expect(entries).toHaveLength(2); // Two folders

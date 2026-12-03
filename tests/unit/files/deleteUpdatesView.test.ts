@@ -31,7 +31,7 @@ vi.mock('$lib/stores/toastStore.svelte', () => ({
 import { createFileOps, type FileOpsView, type PendingFileOp } from '$lib/files/fileOps';
 import { createBrowseNavigation, type BrowseNavigation } from '$lib/browse/browseNavigation.svelte';
 import { musicSettings } from '$lib/stores/settings.svelte';
-import type { StoredAudioFile } from '$lib/models/music';
+import type { BrowseEntry, StoredAudioFile } from '$lib/models/music';
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -42,6 +42,9 @@ beforeEach(() => {
 	musicSettings.lastFolderName = 'Library';
 	musicSettings.sortOrder = 'filename';
 });
+
+/** The name a row shows: folder rows carry it, file rows carry it on `file`. */
+const rowName = (entry: BrowseEntry) => (entry.kind === 'folder' ? entry.name : entry.file.name);
 
 const song: StoredAudioFile = {
 	source: 'native', name: 'song.mp3', relativePath: 'Albums/song.mp3', path: '/sdcard/Albums/song.mp3',
@@ -103,13 +106,13 @@ describe('a successful delete updates the browse list', () => {
 	it('drops the deleted local row and keeps the rest', async () => {
 		const deck = makeDeck({ files: [song, keeper], browsePath: ['Albums'] });
 		await deck.browseNavigation.loadBrowseEntries(['Albums']);
-		expect(deck.browseNavigation.browseEntries.map((entry) => entry.name)).toEqual(['keep.mp3', 'song.mp3']);
+		expect(deck.browseNavigation.browseEntries.map(rowName)).toEqual(['keep.mp3', 'song.mp3']);
 
 		deck.queueDelete(song);
 		await deck.fileOps.runPendingFileOp(null);
 
 		await vi.waitFor(() => {
-			expect(deck.browseNavigation.browseEntries.map((entry) => entry.name)).toEqual(['keep.mp3']);
+			expect(deck.browseNavigation.browseEntries.map(rowName)).toEqual(['keep.mp3']);
 		});
 		expect(deck.allFiles).toEqual([keeper]);
 	});
@@ -124,13 +127,13 @@ describe('a successful delete updates the browse list', () => {
 		};
 		const deck = makeDeck({ files: [driveSong, driveKeeper], browsePath: ['Albums'] });
 		await deck.browseNavigation.loadBrowseEntries(['Albums']);
-		expect(deck.browseNavigation.browseEntries.map((entry) => entry.name)).toEqual(['keep.mp3', 'song.mp3']);
+		expect(deck.browseNavigation.browseEntries.map(rowName)).toEqual(['keep.mp3', 'song.mp3']);
 
 		deck.queueDelete(driveSong);
 		await deck.fileOps.runPendingFileOp(null);
 
 		await vi.waitFor(() => {
-			expect(deck.browseNavigation.browseEntries.map((entry) => entry.name)).toEqual(['keep.mp3']);
+			expect(deck.browseNavigation.browseEntries.map(rowName)).toEqual(['keep.mp3']);
 		});
 		expect(deck.allFiles).toEqual([driveKeeper]);
 	});

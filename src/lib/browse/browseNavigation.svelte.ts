@@ -150,7 +150,7 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 					const haystack = `${file.name} ${parsed.title} ${parsed.artist}`.toLowerCase();
 					return haystack.includes(filter);
 				});
-				state.browseEntries = files.map((file) => ({ kind: 'file', name: file.name, file }));
+				state.browseEntries = files.map((file) => ({ kind: 'file', file }));
 			} else if (opts.view.allFiles.length > 0) {
 				const snapshot = buildBrowseEntries(opts.view.allFiles, path);
 				if (snapshot.length > 0 || opts.deviceLibrary.libraryScanPromise === null) {
@@ -160,17 +160,17 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 					// Scan in progress and this subfolder not yet indexed — live single-level call
 					const result = await DirectoryReader.listEntries({ treeUri: opts.deviceLibrary.nativeTreeUri, path: pathToString(path) });
 					if (loadId !== browseLoadId) return;
-					const folders: BrowseEntry[] = [];
-					const files: BrowseEntry[] = [];
+					const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = [];
+					const files: Extract<BrowseEntry, { kind: 'file' }>[] = [];
 					for (const entry of result.entries) {
 						if (entry.kind === 'folder') {
 							folders.push({ kind: 'folder', name: entry.name, count: 0 });
 						} else {
-							files.push({ kind: 'file', name: entry.name, file: createStoredNativeAudioFile(entry) });
+							files.push({ kind: 'file', file: createStoredNativeAudioFile(entry) });
 						}
 					}
 					folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-					files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+					files.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
 					state.browseEntries = [...folders, ...files];
 				} else {
 					state.browseEntries = snapshot; // empty but nothing else we can do
@@ -187,8 +187,8 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 					}
 					if (!found) break;
 				}
-				const folders: BrowseEntry[] = [];
-				const files: BrowseEntry[] = [];
+				const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = [];
+				const files: Extract<BrowseEntry, { kind: 'file' }>[] = [];
 				for await (const [name, handle] of (dir as unknown as AsyncIterable<[string, FileSystemHandle]>)) {
 					if (handle.kind === 'directory') {
 						let count = 0;
@@ -199,28 +199,28 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 						} catch { /* skip */ }
 						folders.push({ kind: 'folder', name, count });
 					} else if (handle.kind === 'file' && isSupportedAudioFile(name)) {
-						files.push({ kind: 'file', name, file: createStoredAudioFile(await (handle as FileSystemFileHandle).getFile()) });
+						files.push({ kind: 'file', file: createStoredAudioFile(await (handle as FileSystemFileHandle).getFile()) });
 					}
 				}
 				folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-				files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+				files.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
 				state.browseEntries = [...folders, ...files];
 			} else if (opts.deviceLibrary.nativeTreeUri) {
 				const result = await DirectoryReader.listEntries({ treeUri: opts.deviceLibrary.nativeTreeUri, path: pathToString(path) });
 				if (loadId !== browseLoadId) return;
-				const folders: BrowseEntry[] = [];
-				const files: BrowseEntry[] = [];
+				const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = [];
+				const files: Extract<BrowseEntry, { kind: 'file' }>[] = [];
 
 				for (const entry of result.entries) {
 					if (entry.kind === 'folder') {
 						folders.push({ kind: 'folder', name: entry.name, count: 0 });
 					} else {
-						files.push({ kind: 'file', name: entry.name, file: createStoredNativeAudioFile(entry) });
+						files.push({ kind: 'file', file: createStoredNativeAudioFile(entry) });
 					}
 				}
 
 				folders.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-				files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+				files.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
 				state.browseEntries = [...folders, ...files];
 			} else {
 				if (loadId === browseLoadId) state.browseEntries = [];

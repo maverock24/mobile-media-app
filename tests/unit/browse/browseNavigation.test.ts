@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { StoredAudioFile } from '$lib/models/music';
+import type { BrowseEntry, StoredAudioFile } from '$lib/models/music';
 
 // The module lists native folders through DirectoryReader. It is replaced with
 // a vi.fn stand-in so the live-listing branches and the load-id bail can be
@@ -42,6 +42,9 @@ const drive = (name: string, relPath = name): StoredAudioFile => ({
 
 const nativeEntry = (name: string) => ({ kind: 'file' as const, name, path: `/sdcard/${name}`, relativePath: name });
 const folderEntry = (name: string) => ({ kind: 'folder' as const, name });
+
+/** The name a row shows: folder rows carry it, file rows carry it on `file`. */
+const rowName = (entry: BrowseEntry) => (entry.kind === 'folder' ? entry.name : entry.file.name);
 
 /** jsdom has no FileSystemDirectoryHandle; a plain async-iterable stands in. */
 function dirHandle(name: string, ...entries: [string, FileSystemHandle][]): FileSystemDirectoryHandle {
@@ -104,7 +107,7 @@ describe('loadBrowseEntries — drive source', () => {
 			],
 		});
 		await nav.loadBrowseEntries([], 'beta');
-		expect(nav.browseEntries.map((e) => `${e.kind}:${e.name}`)).toEqual(['file:Beta - song.mp3']);
+		expect(nav.browseEntries.map((e) => `${e.kind}:${rowName(e)}`)).toEqual(['file:Beta - song.mp3']);
 	});
 
 	it('sorts the filtered drive files numerically', async () => {
@@ -113,15 +116,15 @@ describe('loadBrowseEntries — drive source', () => {
 			allFiles: [drive('Track 10.mp3'), drive('Track 2.mp3'), drive('Track 1.mp3')],
 		});
 		await nav.loadBrowseEntries([], 'track');
-		expect(nav.browseEntries.map((e) => e.name)).toEqual(['Track 1.mp3', 'Track 2.mp3', 'Track 10.mp3']);
+		expect(nav.browseEntries.map(rowName)).toEqual(['Track 1.mp3', 'Track 2.mp3', 'Track 10.mp3']);
 	});
 
 	it('does not enter the drive search branch without a drive filter', async () => {
 		musicSettings.librarySource = 'drive';
-		const { nav } = makeNav({ allFiles: [drive('a/x.mp3', 'a/x.mp3')] });
+		const { nav } = makeNav({ allFiles: [drive('x.mp3', 'a/x.mp3')] });
 		await nav.loadBrowseEntries(['a'], '');
 		// Falls through to the snapshot branch, which builds from the path.
-		expect(nav.browseEntries.map((e) => `${e.kind}:${e.name}`)).toEqual(['file:x.mp3']);
+		expect(nav.browseEntries.map((e) => `${e.kind}:${rowName(e)}`)).toEqual(['file:x.mp3']);
 	});
 });
 
@@ -142,7 +145,7 @@ describe('loadBrowseEntries — device snapshot branch', () => {
 			browsePath: ['root'],
 		});
 		await nav.loadBrowseEntries(['root']);
-		expect(nav.browseEntries.map((e) => `${e.kind}:${e.name}`)).toEqual([
+		expect(nav.browseEntries.map((e) => `${e.kind}:${rowName(e)}`)).toEqual([
 			'folder:Alpha', 'folder:Beta',
 			'file:Root 1.mp3', 'file:Root 2.mp3', 'file:Root 10.mp3',
 		]);
@@ -156,7 +159,7 @@ describe('loadBrowseEntries — device snapshot branch', () => {
 			nativeTreeUri: 'content://tree',
 		});
 		await nav.loadBrowseEntries(['a']);
-		expect(nav.browseEntries.map((e) => e.name)).toEqual(['x.mp3']);
+		expect(nav.browseEntries.map(rowName)).toEqual(['x.mp3']);
 		expect(mocks.listEntries).not.toHaveBeenCalled();
 	});
 
@@ -173,7 +176,7 @@ describe('loadBrowseEntries — device snapshot branch', () => {
 		});
 		await nav.loadBrowseEntries(['sub']);
 		expect(mocks.listEntries).toHaveBeenCalledWith({ treeUri: 'content://tree', path: 'sub' });
-		expect(nav.browseEntries.map((e) => `${e.kind}:${e.name}`)).toEqual([
+		expect(nav.browseEntries.map((e) => `${e.kind}:${rowName(e)}`)).toEqual([
 			'folder:Alpha', 'folder:Zeta', 'file:1.mp3', 'file:2.mp3', 'file:10.mp3',
 		]);
 	});
@@ -189,7 +192,7 @@ describe('loadBrowseEntries — device live branches', () => {
 		);
 		const { nav } = makeNav({ rootDirHandle: root });
 		await nav.loadBrowseEntries([]);
-		expect(nav.browseEntries.map((e) => `${e.kind}:${e.name}:${e.kind === 'folder' ? e.count : ''}`)).toEqual([
+		expect(nav.browseEntries.map((e) => `${e.kind}:${rowName(e)}:${e.kind === 'folder' ? e.count : ''}`)).toEqual([
 			'folder:sub:1', 'file:top.mp3:',
 		]);
 	});
@@ -202,7 +205,7 @@ describe('loadBrowseEntries — device live branches', () => {
 		const { nav } = makeNav({ nativeTreeUri: 'content://tree' });
 		await nav.loadBrowseEntries(['Music']);
 		expect(mocks.listEntries).toHaveBeenCalledWith({ treeUri: 'content://tree', path: 'Music' });
-		expect(nav.browseEntries.map((e) => e.name)).toEqual(['Track 1.mp3', 'Track 2.mp3', 'Track 10.mp3']);
+		expect(nav.browseEntries.map(rowName)).toEqual(['Track 1.mp3', 'Track 2.mp3', 'Track 10.mp3']);
 	});
 
 	it('returns an empty list when no source is available', async () => {
@@ -249,7 +252,7 @@ describe('loadBrowseEntries — load-id bail', () => {
 		first.resolve({ folderName: '', entries: [nativeEntry('older.mp3')] });
 		await loadA;
 
-		expect(nav.browseEntries.map((e) => e.name)).toEqual(['newer.mp3']);
+		expect(nav.browseEntries.map(rowName)).toEqual(['newer.mp3']);
 		expect(nav.browseLoading).toBe(false);
 	});
 
@@ -265,12 +268,12 @@ describe('loadBrowseEntries — load-id bail', () => {
 		// Deck B's load must not bump deck A's counter: A still applies its result.
 		first.resolve({ folderName: '', entries: [nativeEntry('a.mp3')] });
 		await loadA;
-		expect(a.nav.browseEntries.map((e) => e.name)).toEqual(['a.mp3']);
+		expect(a.nav.browseEntries.map(rowName)).toEqual(['a.mp3']);
 		expect(a.nav.browseLoading).toBe(false);
 
 		second.resolve({ folderName: '', entries: [nativeEntry('b.mp3')] });
 		await loadB;
-		expect(b.nav.browseEntries.map((e) => e.name)).toEqual(['b.mp3']);
+		expect(b.nav.browseEntries.map(rowName)).toEqual(['b.mp3']);
 	});
 });
 
