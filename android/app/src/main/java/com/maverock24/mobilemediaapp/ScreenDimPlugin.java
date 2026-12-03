@@ -3,7 +3,6 @@ package com.maverock24.mobilemediaapp;
 import android.graphics.Color;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -34,7 +33,6 @@ public class ScreenDimPlugin extends Plugin {
         @Override
         public boolean onTouch(View v, MotionEvent event) {
             if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                Log.d("DEBUG-dim", "touch DOWN -> reset timer");
                 scheduleDim();
             }
             // Don't consume — let touches fall through to child views
@@ -84,7 +82,6 @@ public class ScreenDimPlugin extends Plugin {
             return;
         }
         runOnUiThread(() -> {
-            Log.d("DEBUG-dim", "enable delayMs=" + delay);
             disableInternal();
             delayMs = delay;
             enabled = true;
@@ -97,7 +94,6 @@ public class ScreenDimPlugin extends Plugin {
     @PluginMethod
     public void disable(PluginCall call) {
         runOnUiThread(() -> {
-            Log.d("DEBUG-dim", "disable");
             disableInternal();
             call.resolve();
         });
@@ -213,12 +209,10 @@ public class ScreenDimPlugin extends Plugin {
         if (!enabled || delayMs <= 0) return;
         handler.removeCallbacks(dimRunnable);
         handler.postDelayed(dimRunnable, delayMs);
-        Log.d("DEBUG-dim", "scheduleDim in " + delayMs + "ms");
     }
 
     private void showOverlay() {
         if (!enabled || dimOverlay != null) return;
-        Log.d("DEBUG-dim", "showOverlay (DIM FIRED)");
         try {
             ViewGroup root = getActivity().findViewById(android.R.id.content);
             if (root == null) return;
@@ -265,7 +259,6 @@ public class ScreenDimPlugin extends Plugin {
 
     private void handleUserInteraction() {
         if (!enabled) return;
-        Log.d("DEBUG-dim", "activity -> restore + reschedule");
         // Remove the dim overlay (if shown) and restart the countdown
         removeOverlay();
         scheduleDim();

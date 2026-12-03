@@ -22,6 +22,16 @@ import type { MediaItem, MediaSource } from '$lib/models/media';
 import { MediaControls } from '$lib/native/media-controls';
 import { addToast } from './toastStore.svelte';
 
+/**
+ * Background-resume trace. These lines are the only record of why a lock or a
+ * screen-off either recovered playback or gave up, and they were what diagnosed
+ * the last round of background bugs, so they stay in the source but out of the
+ * release log: `import.meta.env.DEV` is false in a production build.
+ */
+function logBackground(...args: unknown[]): void {
+	if (import.meta.env.DEV) console.log(...args);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Audio exclusivity — one source (music / podcast / radio / youtube / mixer)
 // plays at a time, with one exception: Deck B is a mixing deck. It layers onto
@@ -759,7 +769,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
 				return;
 			}
 
-			console.log(
+			logBackground(
 				'[mediaEngine] background resume attempt',
 				backgroundResumeAttempts + 1,
 				'(isPlaying=false, userWantsPlayback=true)'
@@ -794,7 +804,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
 						return;
 					}
 					if (mediaEngine.item != null && !mediaEngine.isPlaying) {
-						console.log('[mediaEngine] background watchdog: resuming playback');
+						logBackground('[mediaEngine] background watchdog: resuming playback');
 						mediaEngine._onPlay?.() ?? mediaEngine.resume();
 					}
 				}, 5000);
@@ -815,7 +825,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
 			// pause can reach JS before this event does. Gating on isPlaying then saw
 			// "not playing" here, cleared the recovery, and playback stayed dead.
 			if (mediaEngine.item == null || (!mediaEngine.isPlaying && !_userWantsPlayback)) {
-				console.log(
+				logBackground(
 					'[mediaEngine] document pause: not arming background resume',
 					'(item:', mediaEngine.item != null, 'isPlaying:', mediaEngine.isPlaying,
 					'userWantsPlayback:', _userWantsPlayback, ')'
@@ -823,7 +833,7 @@ if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
 				clearBackgroundResume();
 				return;
 			}
-			console.log(
+			logBackground(
 				'[mediaEngine] document pause: arming background resume',
 				'(isPlaying:', mediaEngine.isPlaying, 'userWantsPlayback:', _userWantsPlayback, ')'
 			);
