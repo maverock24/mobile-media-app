@@ -24,10 +24,15 @@
 	import { takeCrashedSavePhase } from '$lib/youtube/saveMarker';
 	import { Music, Mic2, Radio, Cloud, Settings2, Youtube } from 'lucide-svelte';
 	import { checkForAndroidUpdate } from '$lib/utils/androidUpdate';
+	import { getJSON, setJSON } from '$lib/utils/storage';
 
 	type Tab = 'music' | 'podcasts' | 'radio' | 'weather' | 'settings';
 	const NAVIGATION_STATE_KEY = 'navigation-state';
-	const RUNTIME_ERROR_NOTICE_KEY = 'runtime-error-notice-shown';
+	/** The `recordedAt` of the last runtime error the user has been told about.
+	 *  Persisted (not session-scoped) so the notice appears once per error rather
+	 *  than once per process start: a crash or a cold start wipes sessionStorage,
+	 *  which is why this toast came back every single launch. */
+	const RUNTIME_ERROR_NOTICE_KEY = 'runtime-error-notice-acknowledged';
 	const DEFAULT_TAB: Tab = 'music';
 	const DRIVE_MODE_TABS: Tab[] = ['music', 'podcasts', 'radio', 'settings'];
 
@@ -103,13 +108,14 @@
 		initMediaEngine();
 		void checkForAndroidUpdate();
 
-		if (runtimeDiagnostics.lastRuntimeError && typeof sessionStorage !== 'undefined' && !sessionStorage.getItem(RUNTIME_ERROR_NOTICE_KEY)) {
+		const lastRuntimeError = runtimeDiagnostics.lastRuntimeError;
+		if (lastRuntimeError && lastRuntimeError.recordedAt > getJSON(RUNTIME_ERROR_NOTICE_KEY, 0)) {
 			addToast({
-				message: 'Previous runtime error saved in Settings > Data & Storage.',
+				message: 'Something went wrong last time. Details are in Settings > Data & Storage.',
 				type: 'warning',
 				autoDismissMs: 5000,
 			});
-			sessionStorage.setItem(RUNTIME_ERROR_NOTICE_KEY, '1');
+			setJSON(RUNTIME_ERROR_NOTICE_KEY, lastRuntimeError.recordedAt);
 		}
 
 		// A native crash during an MP3 save leaves no error; report the step it died in.
