@@ -18,13 +18,20 @@ that job has no keystore). Verified locally: `./gradlew bundleRelease` produces 
 `app-release.aab`. What is left is the Play Console upload itself, and the first upload
 needs the 1.0.0 version decision from B7.
 
-### B2. The app updates itself outside Play. **Open: delete the updater or split flavors.**
+### B2. The app updates itself outside Play. **Decided: risk accepted.**
 
 `src/lib/utils/androidUpdate.ts:60` fetches `releases/android/latest.json`, downloads
 `latest.apk` (`:91-93`) and launches the installer, and `AndroidManifest.xml:88` declares
-`REQUEST_INSTALL_PACKAGES`. A Play-distributed app must not update itself by any means
-other than Play. Ship a Play flavor with the updater compiled out and the permission
-removed, and keep the current channel for the direct APK. **Confirm at upload.**
+`REQUEST_INSTALL_PACKAGES`.
+
+The owner accepted the review risk on 2026-12-03 rather than delete the updater or split
+the build into `play` and `direct` flavors. That means the Play submission carries a
+sensitive permission and a code path whose only purpose is updating the app outside Play,
+which the Device and Network Abuse policy addresses. If the app is rejected or removed,
+the two fixes are still: delete the updater, or split it behind a flavor that drops the
+permission. A flavor split renames every assemble task (`assembleRelease` becomes
+`assembleDirectRelease`) in `netlify-deploy.yml`, `android-release.yml`, `android-build.yml`
+and `quality.yml`, so it is a pipeline change, not a code change.
 
 ### B3. The Drive scope is the restricted one. **Decided: narrow it.**
 
@@ -61,13 +68,17 @@ comment saying so, because this is exactly the flag a future cleanup pass delete
 The residual risk is a pre-launch scanner note, not a rejection. Removing it properly means
 proxying those streams over https, which is a feature, not a cleanup.
 
-### B5. Identity, privacy and the data safety form.
+### B5. Identity, privacy and the data safety form. **Drafted.**
 
-The app reaches personal data through Google Drive and stores a library, listening
-progress and settings on the device. Before listing you need a privacy policy URL, the
-Data safety declaration (Files and docs, accessed via the user's own Drive, not collected
-by you), and App access instructions so a reviewer can get past the Drive consent screen.
-**Confirm at upload.**
+`docs/play-store-submission.md` holds the privacy policy text, the Data safety answer table,
+the foreground-service declaration, the reviewer access instructions and the content-rating
+answers, each derived from what the code actually sends and to whom. What is left is
+publishing the policy at a URL and entering the answers in the console.
+
+The Drive connection also reads the user's display name, email and photo
+(`google-drive.ts:281`, shown at `LoginView.svelte:40-41`), so Personal info is declared, not
+just Files and docs. The Google API Services User Data Policy additionally requires the
+Limited Use paragraph, which the policy draft includes.
 
 ### B6. Foreground service declaration.
 
