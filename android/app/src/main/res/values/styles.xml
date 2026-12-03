@@ -17,6 +17,15 @@
 
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <!-- Android 12+ draws the icon on a solid background, then hands the window
+             to the post theme. Without the handoff this activity kept the launch
+             theme for the whole session, so the splash bitmap stayed behind the
+             WebView as the window background. -->
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+        <!-- Pre-31: the compat theme draws this full-bleed bitmap instead of the
+             icon-on-background treatment. -->
         <item name="android:background">@drawable/splash</item>
     </style>
 </resources>

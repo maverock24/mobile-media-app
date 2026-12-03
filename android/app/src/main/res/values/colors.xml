@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Splash. The app's own background is hsl(218 55% 6%), so the splash uses the
+         same navy and the launcher icon on top instead of a full-bleed bitmap. -->
+    <color name="splash_background">#FF070D18</color>
+
+    <!-- Referenced by AppTheme since the Capacitor template, but never defined:
+         AAPT left the three items dangling, so they resolved to null at runtime. -->
+    <color name="colorPrimary">#FF0AD6FF</color>
+    <color name="colorPrimaryDark">#FF050A14</color>
+    <color name="colorAccent">#FF0AD6FF</color>
+</resources>
