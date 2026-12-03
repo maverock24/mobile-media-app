@@ -57,6 +57,15 @@ public class MediaControlsPlugin extends Plugin {
 
 	private void startPlaybackService() {
 		if (playbackService != null || playbackServiceRequested) return;
+		// Only start the foreground service when something is actually playing.
+		// Every state push (updateService, updateServicePosition) calls this when it
+		// has no live reference, so a cold start used to start it purely because the
+		// last episode or track had been restored into `title`: the user got a media
+		// notification before playing anything. `isPlaying` is the web layer's
+		// any-source flag (mediaEngine.svelte.ts:230), so a deck that is not the
+		// visible one still starts it, and a paused track keeps the service it
+		// already has because nothing stops it on pause.
+		if (!isPlaying) return;
 		playbackServiceRequested = true;
 		Log.d("mediaHub:controls", "startPlaybackService: isPlaying=" + isPlaying + " title=\"" + title + "\"");
 		Context context = getContext();
