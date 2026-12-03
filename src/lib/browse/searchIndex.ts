@@ -42,15 +42,21 @@ export function createSearchIndex(): SearchIndex {
 	return { entries: [], revision: -1, files: [], sortOrder: null };
 }
 
+/**
+ * The lowercase `name title artist` string a search scans: the name as it is,
+ * plus the title and artist `parseFilename` reads out of it.
+ */
+export function fileHaystack(file: StoredAudioFile): string {
+	const { title, artist } = parseFilename(file.name);
+	return `${file.name} ${title} ${artist}`.toLowerCase();
+}
+
 /** Sort the whole array and build a haystack per file. */
 export function buildSearchIndex(
 	allFiles: StoredAudioFile[],
 	sortOrder: SearchIndexSortOrder,
 ): SearchIndexEntry[] {
-	return sortFiles(allFiles, sortOrder).map((f) => {
-		const { title, artist } = parseFilename(f.name);
-		return { file: f, haystack: `${f.name} ${title} ${artist}`.toLowerCase() };
-	});
+	return sortFiles(allFiles, sortOrder).map((f) => ({ file: f, haystack: fileHaystack(f) }));
 }
 
 /** Sort an incoming batch and merge it into the pre-sorted index. */
@@ -59,10 +65,10 @@ export function mergeSearchIndex(
 	incoming: StoredAudioFile[],
 	sortOrder: SearchIndexSortOrder,
 ): SearchIndexEntry[] {
-	const newEntries = sortFiles(incoming, sortOrder).map((f) => {
-		const { title, artist } = parseFilename(f.name);
-		return { file: f, haystack: `${f.name} ${title} ${artist}`.toLowerCase() };
-	});
+	const newEntries = sortFiles(incoming, sortOrder).map((f) => ({
+		file: f,
+		haystack: fileHaystack(f),
+	}));
 	// Merge the pre-sorted index with the new sorted batch
 	const merged = new Array(existing.length + newEntries.length);
 	let ei = 0, ii = 0, mi = 0;
