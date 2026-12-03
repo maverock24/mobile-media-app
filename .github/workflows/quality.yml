@@ -129,11 +129,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          APK=android/app/build/outputs/apk/release/app-release.apk
-          if [[ ! -f "$APK" ]]; then
-            echo "::error::release APK not found at $APK"
+          # Signed in this job only if a keystore is configured, so the artifact is
+          # app-release.apk when signed and app-release-unsigned.apk when not.
+          APK="$(ls android/app/build/outputs/apk/release/app-release*.apk 2>/dev/null | head -n1)"
+          if [[ -z "$APK" || ! -f "$APK" ]]; then
+            echo "::error::no release APK under android/app/build/outputs/apk/release/"
             exit 1
           fi
+          echo "Checking: $APK"
 
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           ZIPALIGN="$(find "$SDK/build-tools" -maxdepth 2 -type f -name zipalign | sort -V | tail -n1)"
