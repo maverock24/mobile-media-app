@@ -15,7 +15,7 @@ export function getRelativePath(file: StoredAudioFile): string {
 export function buildBrowseEntries(files: StoredAudioFile[], path: string[]): BrowseEntry[] {
 	const prefix = path.length > 0 ? path.join('/') + '/' : '';
 	const folderCounts = new Map<string, number>();
-	const directFiles: Extract<BrowseEntry, { kind: 'file' }>[] = [];
+	const directFiles: (BrowseEntry & { kind: 'file' })[] = [];
 
 	for (const file of files) {
 		const normalized = getRelativePath(file);
@@ -31,7 +31,7 @@ export function buildBrowseEntries(files: StoredAudioFile[], path: string[]): Br
 		folderCounts.set(folderName, (folderCounts.get(folderName) ?? 0) + 1);
 	}
 
-	const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = Array.from(folderCounts.entries(), ([name, count]) => ({
+	const folders: (BrowseEntry & { kind: 'folder' })[] = Array.from(folderCounts.entries(), ([name, count]) => ({
 		kind: 'folder',
 		name,
 		count,

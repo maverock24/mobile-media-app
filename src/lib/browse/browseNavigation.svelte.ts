@@ -48,9 +48,9 @@ import {
 	createStoredAudioFile,
 	createStoredNativeAudioFile,
 	isSupportedAudioFile,
-	parseFilename,
 	sortFiles as sortStoredFiles
 } from '$lib/models/music';
+import { fileHaystack } from '$lib/browse/searchIndex';
 import { pathToString } from '$lib/browse/libraryCache';
 import { createFrameCoalescer } from '$lib/browse/reloadFrame';
 import { musicSettings } from '$lib/stores/settings.svelte';
@@ -146,9 +146,7 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 				const filter = driveFilter.trim();
 				const files = sortStoredFiles(opts.view.allFiles, musicSettings.sortOrder).filter((file) => {
 					if (file.source !== 'drive') return false;
-					const parsed = parseFilename(file.name);
-					const haystack = `${file.name} ${parsed.title} ${parsed.artist}`.toLowerCase();
-					return haystack.includes(filter);
+					return fileHaystack(file).includes(filter);
 				});
 				state.browseEntries = files.map((file) => ({ kind: 'file', file }));
 			} else if (opts.view.allFiles.length > 0) {
@@ -160,8 +158,8 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 					// Scan in progress and this subfolder not yet indexed — live single-level call
 					const result = await DirectoryReader.listEntries({ treeUri: opts.deviceLibrary.nativeTreeUri, path: pathToString(path) });
 					if (loadId !== browseLoadId) return;
-					const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = [];
-					const files: Extract<BrowseEntry, { kind: 'file' }>[] = [];
+					const folders: (BrowseEntry & { kind: 'folder' })[] = [];
+					const files: (BrowseEntry & { kind: 'file' })[] = [];
 					for (const entry of result.entries) {
 						if (entry.kind === 'folder') {
 							folders.push({ kind: 'folder', name: entry.name, count: 0 });
@@ -187,8 +185,8 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 					}
 					if (!found) break;
 				}
-				const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = [];
-				const files: Extract<BrowseEntry, { kind: 'file' }>[] = [];
+				const folders: (BrowseEntry & { kind: 'folder' })[] = [];
+				const files: (BrowseEntry & { kind: 'file' })[] = [];
 				for await (const [name, handle] of (dir as unknown as AsyncIterable<[string, FileSystemHandle]>)) {
 					if (handle.kind === 'directory') {
 						let count = 0;
@@ -208,8 +206,8 @@ export function createBrowseNavigation(opts: BrowseNavigationOptions): BrowseNav
 			} else if (opts.deviceLibrary.nativeTreeUri) {
 				const result = await DirectoryReader.listEntries({ treeUri: opts.deviceLibrary.nativeTreeUri, path: pathToString(path) });
 				if (loadId !== browseLoadId) return;
-				const folders: Extract<BrowseEntry, { kind: 'folder' }>[] = [];
-				const files: Extract<BrowseEntry, { kind: 'file' }>[] = [];
+				const folders: (BrowseEntry & { kind: 'folder' })[] = [];
+				const files: (BrowseEntry & { kind: 'file' })[] = [];
 
 				for (const entry of result.entries) {
 					if (entry.kind === 'folder') {

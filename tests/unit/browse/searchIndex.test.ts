@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { StoredAudioFile } from '$lib/models/music';
 import {
 	buildSearchIndex,
@@ -8,6 +8,17 @@ import {
 	updateSearchIndex,
 	type SearchIndex,
 } from '$lib/browse/searchIndex';
+
+// The merge path and the rebuild path hand back the same rows in the same order,
+// so an assertion on the result cannot see which branch ran. This spy can: on a
+// strict append `sortFiles` must receive only the tail, never the whole list.
+// Everything else in `$lib/models/music` keeps its real implementation.
+const sortFilesSpy = vi.hoisted(() => vi.fn());
+vi.mock('$lib/models/music', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/models/music')>();
+	sortFilesSpy.mockImplementation(actual.sortFiles);
+	return { ...actual, sortFiles: sortFilesSpy };
+});
 
 // The incremental search index is keyed on the publish revision (D9), not on
 // `allFiles.length`. A revision that did not move is a no-op; a revision that
@@ -69,6 +80,22 @@ describe('search index', () => {
 		expect(appended.revision).toBe(2);
 	});
 
+	it('an append sorts only the new tail, not the whole list', () => {
+		// The dispatch, not the result: a rebuild would produce the same rows in the
+		// same order, so only the argument handed to `sortFiles` shows the merge.
+		const files = [native('a.mp3'), native('b.mp3'), native('c.mp3')];
+		const first = build(files, 1);
+		sortFilesSpy.mockClear();
+
+		const appended = updateSearchIndex(first, [...files, native('d.mp3')], 2, 'filename');
+
+		expect(names(appended)).toEqual(['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3']);
+		expect(sortFilesSpy).toHaveBeenCalledTimes(1);
+		const [sorted] = sortFilesSpy.mock.calls[0] as unknown as [StoredAudioFile[]];
+		expect(sorted.length).toBe(1);
+		expect(sorted[0].name).toBe('d.mp3');
+	});
+
 	it('a merge keeps the index ordered, not just appended', () => {
 		// The merged comparator uses `{ numeric: true }`, so the new batch lands in
 		// its sorted position instead of after the existing entries. The existing
@@ -102,6 +129,35 @@ describe('search index', () => {
 		expect(haystack).toContain('some artist');
 		expect(haystack).toContain('some title');
 		expect(haystack).toBe(haystack.toLowerCase());
+	});
+
+	it('a merge interleaves by title and by artist, not by file name', () => {
+		// Three rows whose name, title and artist orders all differ: name order is
+		// B, C, M; title order is Aaa, Cccc, Zzz; artist order is Bbbb, Mmmm,
+		// Unknown Artist (the row with no ` - ` separator). A `getKey` that fell back
+		// to `file.name` would interleave on the wrong key in both cases below.
+		const aaa = native('Mmmm - Aaa.mp3');
+		const zzz = native('Bbbb - Zzz.mp3');
+		const live = native('Cccc (Live).mp3');
+
+		expect(buildSearchIndex([aaa, zzz, live], 'title').map((f) => f.name)).toEqual([
+			'Mmmm - Aaa.mp3',
+			'Cccc (Live).mp3',
+			'Bbbb - Zzz.mp3',
+		]);
+		expect(buildSearchIndex([aaa, zzz, live], 'artist').map((f) => f.name)).toEqual([
+			'Bbbb - Zzz.mp3',
+			'Mmmm - Aaa.mp3',
+			'Cccc (Live).mp3',
+		]);
+
+		// Existing entries are already in title order; the incoming `Zzz` sorts last.
+		const byTitle = mergeSearchIndex([aaa, live], [zzz], 'title');
+		expect(byTitle.map((f) => f.name)).toEqual(['Mmmm - Aaa.mp3', 'Cccc (Live).mp3', 'Bbbb - Zzz.mp3']);
+
+		// Existing entries are in artist order; the incoming `Unknown Artist` last.
+		const byArtist = mergeSearchIndex([zzz, aaa], [live], 'artist');
+		expect(byArtist.map((f) => f.name)).toEqual(['Bbbb - Zzz.mp3', 'Mmmm - Aaa.mp3', 'Cccc (Live).mp3']);
 	});
 
 	it('a shrink resets the index', () => {

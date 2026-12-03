@@ -239,8 +239,9 @@ window the derived at `:323-333` computes, and the `each` is unkeyed. Each file 
 Neither is free. `parseFilename` (`src/lib/models/music.ts:185-190`) runs two regex replaces, a
 `replace` and an `indexOf` on every call. `isFavoriteTrack`
 (`src/lib/favorites/favoriteTracks.ts:197-202`) is an `Array.some` scan over the favourites array. The
-rows the list used to render made that about 1,500 parses and 2,500 scans per play/pause; the ~24 rows a
-600 px viewport holds make it about 96 and 120.
+rows the list used to render made that about 1,500 parses and 2,500 scans per play/pause; the ~24-row
+window a 600 px viewport gets (the visible rows plus eight of overscan on either side) makes it about 96
+and 120.
 
 To be fair to the code: this is update cost, not scroll cost. The rows carry
 `content-visibility: auto` with `contain-intrinsic-size` (`:2541-2542`) and the container has
