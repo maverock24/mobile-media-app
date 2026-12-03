@@ -53,6 +53,45 @@ test.describe('Smoke', () => {
 		await expectActiveTab(page, 'Music');
 	});
 
+	test('first run offers both ways in, and the folder path reaches the picker', async ({ page }) => {
+		// On the web the folder button calls showDirectoryPicker(), which Playwright
+		// cannot drive (it is not a file input). Stub it so the assertion is about our
+		// button reaching the API with the right mode, not about the OS picker's UI.
+		await page.addInitScript(() => {
+			const w = window as unknown as {
+				__pickerCalls?: number;
+				__pickerOptions?: unknown;
+				showDirectoryPicker?: (options: unknown) => Promise<never>;
+			};
+			w.__pickerCalls = 0;
+			w.showDirectoryPicker = async (options) => {
+				w.__pickerCalls = (w.__pickerCalls ?? 0) + 1;
+				w.__pickerOptions = options;
+				// The app treats a cancel as a no-op; anything else alerts.
+				throw new Error('AbortError: cancel');
+			};
+		});
+
+		await page.goto('/');
+		await waitForHydration(page);
+		await expectActiveTab(page, 'Music');
+
+		// A brand new profile has no folder, no cached library and no Drive token. The
+		// deck then shows the empty state at Mp3PlayerView.svelte:1898, which is the
+		// first thing a new user and a Play reviewer see. Nothing pinned it before, so a
+		// regression would have reached the store unnoticed.
+		await expect(page.getByRole('heading', { name: 'Your Music' })).toBeVisible();
+		await expect(page.getByRole('button', { name: /Play from YouTube/ })).toBeVisible();
+
+		await page.getByRole('button', { name: /Open Folder/ }).click();
+		await expect
+			.poll(() => page.evaluate(() => (window as unknown as { __pickerCalls?: number }).__pickerCalls))
+			.toBe(1);
+		expect(
+			await page.evaluate(() => (window as unknown as { __pickerOptions?: unknown }).__pickerOptions),
+		).toEqual({ mode: 'read' });
+	});
+
 	test('tab navigation switches views', async ({ page }) => {
 		await page.goto('/');
 		await waitForHydration(page);
