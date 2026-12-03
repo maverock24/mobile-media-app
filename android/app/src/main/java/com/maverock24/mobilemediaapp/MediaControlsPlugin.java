@@ -8,6 +8,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
@@ -57,6 +58,7 @@ public class MediaControlsPlugin extends Plugin {
 	private void startPlaybackService() {
 		if (playbackService != null || playbackServiceRequested) return;
 		playbackServiceRequested = true;
+		Log.d("mediaHub:controls", "startPlaybackService: isPlaying=" + isPlaying + " title=\"" + title + "\"");
 		Context context = getContext();
 		Intent intent = new Intent(context, MediaPlaybackService.class);
 		// Android Auto sends the first play command while the app is backgrounded.
@@ -73,6 +75,7 @@ public class MediaControlsPlugin extends Plugin {
 			// If even startForegroundService() is rejected (OEM background-start
 			// limits), the MediaSession is still updated via updateService() once the
 			// app returns to foreground. Don't crash.
+			Log.w("mediaHub:controls", "background start of the playback service rejected", e);
 			playbackServiceRequested = false;
 		}
 	}

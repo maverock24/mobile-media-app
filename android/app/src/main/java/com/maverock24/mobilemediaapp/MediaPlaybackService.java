@@ -17,6 +17,7 @@ import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -32,6 +33,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat {
 	private static final String CHANNEL_ID = "media_playback";
 	private static final int NOTIFICATION_ID = 4242;
 	private static final String WAKELOCK_TAG = "mediaHub:audioPlayback";
+	/** Tag for the foreground-service lifecycle. If the app dies on lock with no
+	 *  crash, logcat is the only place that says why; these lines are the trace. */
+	private static final String TAG = "mediaHub:service";
 	// How long to keep the CPU wakelock after playback pauses before releasing it.
 	// Chromium throttles/suspends JS timers when the screen is locked, so the JS
 	// background watchdog (mediaEngine.svelte.ts) needs a long grace window to fire
@@ -50,6 +54,9 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat {
 	private volatile PlaybackStateCompat lastPlaybackState;
 	private AudioManager audioManager;
 	private PowerManager.WakeLock wakeLock;
+	/** True once this instance has called startForeground(). A service started with
+	 *  startForegroundService() owes the system that call; see stopPlayback(). */
+	private boolean foregroundPromoted = false;
 	private AudioFocusRequest focusRequest;
 	private final Handler wakelockHandler = new Handler(Looper.getMainLooper());
 	private final Runnable wakelockReleaseRunnable = () -> releaseWakeLock();
@@ -307,10 +314,13 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat {
 			} else {
 				startForeground(NOTIFICATION_ID, notification);
 			}
+			foregroundPromoted = true;
 		} catch (Exception e) {
 			// Foreground promotion denied (ForegroundServiceStartNotAllowedException,
-			// ForegroundServiceTypeNotAllowedException, …). Fall back to posting the
-			// notification without promoting the service to foreground.
+			// ForegroundServiceTypeNotAllowedException, …). A plain notification is
+			// posted as a fallback, but it does not satisfy the startForeground()
+			// contract, so the process is still on a five-second timer. Log it.
+			Log.e(TAG, "startForeground failed with metadata; plain notification only", e);
 			try {
 				NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
 				if (manager != null) manager.notify(NOTIFICATION_ID, notification);
@@ -337,9 +347,14 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat {
 			} else {
 				startForeground(NOTIFICATION_ID, n);
 			}
-		} catch (Exception ignored) {
-			// If the system rejects foreground promotion here there is nothing more we
-			// can do; updateNotification() will retry once metadata arrives.
+			foregroundPromoted = true;
+		} catch (Exception e) {
+			// Swallowing this is not harmless: a service started with
+			// startForegroundService() that never calls startForeground() gets the
+			// process killed by the system five seconds later, with no crash of ours
+			// to point at. Log it so a device report carries the reason instead of
+			// "the app disappeared".
+			Log.e(TAG, "startForeground failed: nothing promoted this service", e);
 		}
 	}
 
@@ -347,6 +362,16 @@ public class MediaPlaybackService extends MediaBrowserServiceCompat {
 	 *  the plugin's clear() when the user stops/empties the queue — this is the
 	 *  ONLY path that should drop foreground state. */
 	public void stopPlayback() {
+		Log.i(TAG, "stopPlayback: dropping foreground state");
+		// If a startForegroundService() landed and this instance has not promoted yet
+		// (clear() can stop the service in the same tick as a state push), promote
+		// before tearing down. Promotion followed by a stop is legal, and it removes
+		// any doubt about whether stopSelf() alone cancels the five-second deadline.
+		// It runs before setActive(false): promoting an inactive media session throws
+		// on newer targetSdk levels.
+		if (!foregroundPromoted) {
+			promoteToForeground();
+		}
 		try {
 			mediaSession.setActive(false);
 		} catch (Exception ignored) {}
