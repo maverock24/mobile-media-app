@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- usesCleartextTraffic is load-bearing, not leftover: podcast feeds and the
+         radio directory can hand back http media URLs, and the WebView audio
+         element cannot load them with cleartext blocked (see
+         capacitor.config.ts -> android.allowMixedContent, which exists for the
+         same reason). Radio search filters to https at RadioView.svelte:237;
+         podcasts are not filtered, so removing this breaks them on Android 9+.
+         Do not "fix" it without proxying those streams over https first. -->
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

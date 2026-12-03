@@ -99,10 +99,14 @@ jobs:
 
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease bundleRelease
 
       - name: Prepare release asset
-        run: cp android/app/build/outputs/apk/release/app-release.apk media-hub-${{ github.ref_name }}-android-release.apk
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk media-hub-${{ github.ref_name }}-android-release.apk
+          # The bundle is what Google Play takes; the APK stays for the self-hosted
+          # channel the owner installs by hand.
+          cp android/app/build/outputs/bundle/release/app-release.aab media-hub-${{ github.ref_name }}-android-release.aab
 
       - name: Upload R8 mapping file
         uses: actions/upload-artifact@v4
@@ -114,5 +118,7 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: media-hub-${{ github.ref_name }}-android-release.apk
+          files: |
+            media-hub-${{ github.ref_name }}-android-release.apk
+            media-hub-${{ github.ref_name }}-android-release.aab
           generate_release_notes: true

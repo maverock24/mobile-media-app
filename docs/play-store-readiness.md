@@ -9,15 +9,16 @@ moves; the code facts below do not.
 
 These stop a release being accepted or, worse, accepted and then removed.
 
-### B1. There is no App Bundle. Every CI job builds an APK.
+### B1. The App Bundle is built now; the upload is still manual.
 
-`android-release.yml:102`, `quality.yml:100` and `android-build.yml:60` all run
-`assembleRelease` or `assembleDebug`; nothing produces an `.aab`. Play takes Android App
-Bundles for new apps, so the release artifact does not exist yet. Add a `bundleRelease`
-job, upload `android/app/build/outputs/bundle/release/app-release.aab`, and keep the APK
-pipeline for the self-hosted channel. **Confirm at upload.**
+`android-release.yml` runs `assembleRelease bundleRelease` on a tag and publishes both
+`media-hub-<tag>-android-release.apk` and `.aab` to the GitHub release, and
+`quality.yml` runs `bundleRelease` on every push as a build check (unsigned there, since
+that job has no keystore). Verified locally: `./gradlew bundleRelease` produces a 2.2 MB
+`app-release.aab`. What is left is the Play Console upload itself, and the first upload
+needs the 1.0.0 version decision from B7.
 
-### B2. The app updates itself outside Play.
+### B2. The app updates itself outside Play. **Open: delete the updater or split flavors.**
 
 `src/lib/utils/androidUpdate.ts:60` fetches `releases/android/latest.json`, downloads
 `latest.apk` (`:91-93`) and launches the installer, and `AndroidManifest.xml:88` declares
@@ -48,12 +49,17 @@ no assessment. The work that follows from it:
 
 **Confirm at upload.**
 
-### B4. Cleartext traffic is enabled for no reason.
+### B4. Cleartext traffic is deliberate. Do not remove it without a proxy.
 
-`AndroidManifest.xml:12` sets `usesCleartextTraffic="true"`. A grep of `src/` for
-`http://` finds no non-local URL, so every endpoint is already HTTPS. Remove the flag.
-It weakens the app and every security scanner, including Play's pre-launch report, flags
-it.
+`AndroidManifest.xml:12` sets `usesCleartextTraffic="true"`. I first read that as
+leftover and was wrong: `capacitor.config.ts` sets `android.allowMixedContent` for "podcasts
+with HTTP stream URLs", and podcast feeds plus the radio directory can hand back `http`
+media. Radio search happens to filter to `https` (`RadioView.svelte:237`); podcasts do not.
+Blocking cleartext would break podcast playback on Android 9+. The manifest now carries a
+comment saying so, because this is exactly the flag a future cleanup pass deletes.
+
+The residual risk is a pre-launch scanner note, not a rejection. Removing it properly means
+proxying those streams over https, which is a feature, not a cleanup.
 
 ### B5. Identity, privacy and the data safety form.
 
@@ -147,8 +153,8 @@ cannot break it silently.
 
 ## Operational
 
-- `validate` in CI has been red since 2026-12-01: the runner images moved to Ubuntu 26.04
-  and Playwright 1.58.2 cannot install chromium there. Pin `ubuntu-24.04` in
-  `.github/workflows/quality.yml` before relying on CI as a release gate.
-- Add `lintVitalRelease` and the bundle build to the same job, so shrinker and resource
-  regressions stop at merge time rather than at upload.
+- The `validate` CI job was red from 2026-12-01 because the runner images moved to Ubuntu
+  26.04 and Playwright 1.58.2 cannot install chromium there. `quality.yml` now pins
+  `ubuntu-24.04` with a comment saying to bump it together with Playwright.
+- Add `lintVitalRelease` to the same job, so shrinker and resource regressions stop at
+  merge time rather than at upload.

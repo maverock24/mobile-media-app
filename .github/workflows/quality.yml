@@ -12,7 +12,12 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # Pinned, not `ubuntu-latest`: GitHub's images moved to Ubuntu 26.04, and
+    # Playwright 1.58.2 has no chromium build for it, so the install step failed
+    # with "ERROR: Playwright does not support chromium on ubuntu26.04-x64" and
+    # this job had been red since 2026-12-01. Bump deliberately, together with
+    # Playwright.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       PUBLIC_GOOGLE_CLIENT_ID: playwright-google-client-id.apps.googleusercontent.com
@@ -98,6 +103,16 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
+
+      # Play takes an Android App Bundle for new apps, and nothing here produced
+      # one, so the artifact the store wants did not exist. This is a build check
+      # only: this job has no release keystore and the bundle is unsigned. The
+      # signed bundle for upload is built on tags in android-release.yml.
+      - name: Assemble release bundle
+        run: |
+          cd android
+          ./gradlew bundleRelease
+          test -f app/build/outputs/bundle/release/app-release.aab
 
       # The benchmark build type is initWith(release), so this APK is the same
       # R8-minified, resource-shrunk output as release, but signed with the
