@@ -57,7 +57,7 @@ every 3 s (L1) and the web-only canvas redraw per frame (J6).
 | S9 | Both decks mount and restore the whole library at boot | P1 | APK |
 | J1 | Podcast episode list re-derives every row at 4 Hz during playback | P1 | APK |
 | J2 | One `ResizeObserver` plus rAF layout read per episode row | P1 | APK |
-| J3 | 500-row music list recomputes per-row parses and favourite scans on every update | P2 | APK |
+| J3 | Windowed music list recomputes per-row parses and favourite scans on every update | P2 | APK |
 | J4 | Whole-library sort parses filenames inside the comparator | P1 | APK |
 | J5 | `blur-2xl` layer per new-episode row, list not culled | P2 | APK |
 | J6 | Full-screen canvas redraw per frame | P2 | web only |
@@ -72,8 +72,8 @@ every 3 s (L1) and the web-only canvas redraw per frame (J6).
 | L5 | SAF scan copies the whole array per batch | P2 | APK |
 | L6 | Weather refetches on every tab visit | P2 | APK |
 | L7 | Four small leaks and one dead code path | P3 | mixed |
-| M1 | Every rendered browse row holds ~80-120 KB of V8 heap; a 500-row folder was ~40 MB (fixed by windowing) | P1 | APK |
-| M2 | Both decks render the restored library, so the list is built twice on an app start | P1 | APK |
+| M1 | Every rendered browse row holds ~80-120 KB of V8 heap; a 500-file folder was ~40 MB (fixed by windowing; the cap is gone too, so the window is the only bound) | P1 | APK |
+| M2 | Both decks render the restored library, so the list is built twice on an app start (fixed) | P1 | APK |
 | M3 | Replacing a deck's queue dropped its object URLs, retaining whole files (fixed) | P1 | APK |
 | M4 | Full-size artwork decoded into 52 px rows: podcast `artworkUrl600`, YouTube `best_thumbnail` | P2 | APK |
 | M0 | Measurement prerequisites landed: R8 on, `profileable` release, benchmark variant, `reportFullyDrawn`. See `docs/performance-measurement.md` | done | CI |
@@ -227,18 +227,20 @@ While I was in there: `Mp3PlayerView.svelte:33` imports `marqueeTitle` and never
 reason: `Mp3PlayerView.svelte:2123` hardcodes `is-active` for the current track, and
 `app.css:645-646` animates `.title-marquee.is-active`, so the current track's title always scrolls,
 whether or not it overflows, while every other row never does. That is a
-functional bug hiding behind a performance one, and it is why the 500-row music list avoids this cost.
+functional bug hiding behind a performance one, and it is why the windowed music list avoids this cost.
 
-### J3. The 500-row music list recomputes per-row work on every state change. P2, APK
+### J3. The windowed music list recomputes per-row work on every state change. P2, APK
 
-`Mp3PlayerView.svelte:1944` renders up to 500 rows (`BROWSE_RENDER_LIMIT` at `:325`, slice at `:328`),
-unkeyed. Each row calls `parseFilename(entry.name)` three times (`:2123` twice, `:2124`) and
-`favoriteTracks.isFavoriteTrack(entry.file)` five times (`:2135`, twice at `:2140`, `:2141`, `:2143`).
+`Mp3PlayerView.svelte:2206` renders only the window, `browseVisibleEntries`, sliced at `:333` from the
+window the derived at `:323-333` computes, and the `each` is unkeyed. Each file row calls
+`parseFilename(entry.file.name)` four times (`:2385` twice, `:2386`, `:2402`) and
+`favoriteTracks.isFavoriteTrack(entry.file)` five times (`:2397`, twice at `:2402`, `:2403`, `:2405`).
 
 Neither is free. `parseFilename` (`src/lib/models/music.ts:185-190`) runs two regex replaces, a
 `replace` and an `indexOf` on every call. `isFavoriteTrack`
-(`src/lib/favorites/favoriteTracks.ts:197-202`) is an `Array.some` scan over the favourites array. So a
-play/pause or track change re-evaluates roughly 1,500 parses and 2,500 scans.
+(`src/lib/favorites/favoriteTracks.ts:197-202`) is an `Array.some` scan over the favourites array. The
+rows the list used to render made that about 1,500 parses and 2,500 scans per play/pause; the ~24 rows a
+600 px viewport holds make it about 96 and 120.
 
 To be fair to the code: this is update cost, not scroll cost. The rows carry
 `content-visibility: auto` with `contain-intrinsic-size` (`:2541-2542`) and the container has
@@ -631,12 +633,14 @@ device's ceiling.
 | 200-track library, loaded in-session | 33.5 MB | 6,737 |
 | 300-track library, loaded in-session | 41.1 MB | 9,807 |
 | 500 files in 25 album folders (25 rows) | 7.0 MB | 1,023 |
-| 500 files in one folder (500 rows) | 45.8 MB | 16,224 |
+| 500 files in one folder, no windowing | 45.8 MB | 16,224 |
 | reload with the library restored, before M2's fix | 51.0 MB | 13,011 |
 | reload with the library restored, after M2's fix | 31.4 MB | 6,590 |
-| 500-track library, after M1's fix (windowed) | 7.9 MB | 1,059 |
+| 500-track library, after M1's fix (windowed), before the array collapse | 7.9 MB | 1,059 |
 | reload with the library restored, after M1's and M2's fixes | 7.7 MB | 912 |
 | reload, all fixes, measured this morning before any of them | 86.9 MB | 32,228 |
+| 2,000-track library, loaded in-session (windowed) | 9.9 MB | 1,059 |
+| reload with a 2,000-track library restored (windowed) | 11.1 MB | 912 |
 
 Two negative results, worth having: nothing leaks across tab switches (+0.4 MB over 25) or radio
 station switches (+0.2 MB over 30, one `Audio` element per station but each one torn down). The
@@ -651,16 +655,24 @@ template itself (`Mp3PlayerView.svelte:2128-2360`) is the cost: a heap snapshot 
 per-row `use:swipeItem` action changed the total by 0.2 MB, so it is the breadth of the row's
 reactive bindings, not one action.
 
-`BROWSE_RENDER_LIMIT` capped the list at 500 rows, so a flat folder of 500 files held ~40 MB of V8
-heap and 16k DOM nodes. Micro-optimising the row is not the lever: removing the per-row
-`use:swipeItem` action changed the total by 0.2 MB.
+The list was also capped at 500 entries, so a flat folder of 500 files held ~40 MB of V8 heap and 16k
+DOM nodes, and anything past the 500th was unreachable rather than merely unrendered. That cap is gone,
+so the window is now the only bound on how many rows exist at once, and a 2,000-file flat folder browses
+end to end.
 
 The list is now windowed. Only the rows around the viewport plus eight of overscan are rendered, at a
 row pitch read back from a rendered row, with a spacer above and below carrying the rest of the scroll
 height, so the scrollbar keeps its size and every entry stays reachable. The same 500-file folder went
 from 46.6 MB and 16,354 nodes to 7.9 MB and 1,059, and from 86.9 MB and 32,228 nodes to 7.7 MB and 912
-on the app-start path, together with M2's fix. Pinned by the "Windowed browse list" test in
-`tests/e2e/music-player.test.ts`, which fails if the slice is replaced by the full list.
+on the app-start path, together with M2's fix.
+
+Two tests in `tests/e2e/music-player.test.ts` pin the window rather than the megabytes. "Windowed browse
+list" loads 120 files and asserts the container holds under 40 rows, that six 150 px scroll steps move the
+list 150 px each, and that the last row is visible after a scroll to the bottom. "600 files: the last row
+is reachable and the DOM stays windowed" is the case above the old cap: it asserts the last row is
+*not* visible before scrolling, becomes visible after one scroll to the bottom, with under 40 rows in the
+DOM at both ends. Neither is a test for the slice itself; reachability is the half the capped list could
+not do.
 
 The window has one non-obvious requirement: `overflow-anchor: none` on the scroll container. Growing
 the leading spacer leaves every row at the same screen offset, so there is nothing for the browser to
@@ -706,6 +718,36 @@ Both are one attribute away from a small variant (`artworkUrl100`, a `mqdefault`
 
 `rssCache` is never swept, sticky toasts are never capped, and podcast episodes are trimmed only in
 the serialised copy, not in memory.
+
+### The browse-entry arrays, collapsed. P2, APK (done)
+
+The view used to keep three arrays over the same files: `allFiles`, the browse entries, which copied each
+file's name into the row, and the search index, which held a `{ file, haystack }` wrapper per file with the
+lowercased `name title artist` string precomputed. The per-file copies are down to one. Browse file rows
+read the name through `entry.file.name` instead of carrying a second copy, and the index holds the sorted
+file objects themselves, so `searchIndex.entries` is a sort order over the library's own rows rather than a
+third array of copies. The haystack moved to query time: `fileHaystack(file)` in
+`src/lib/browse/searchIndex.ts` builds it for the files a scan reaches, and nothing is stored per file. At
+2,000 files the worst case, a query that matches nothing and therefore scans all 2,000, has a median of
+2.08 ms and a p95 of 3.95 ms; the shipped shape, which stops at the 300th match, is 0.26 ms, and
+`parseFilename` alone is 0.98 ms of the worst case. One
+frame at 60 Hz is 16.7 ms. That is a pure-JS region timed under node, so it says the full scan fits in a
+frame on a desktop; it does not promise the same on a slow Android WebView, and with the 200 ms debounce
+(`Mp3PlayerView.svelte:243-247`) the cost lands once per pause, not once per keystroke. The memory probe
+never types into the search field, so this bench is the only evidence for the query-time cost.
+
+Measured 2026-12-03 with `scripts/memory-probe.mjs` on a production build, two runs at each library size:
+a 500-track library reads 7.8 and 8.0 MB with 1,059 DOM nodes, against 7.9 MB and 1,059 before; a
+2,000-track library reads 9.8 and 9.9 MB with 1,059 nodes, against 10.3 MB and 1,060; a reload that
+restores 2,000 files reads 11.1 MB and 912 nodes, against 11.7 MB and 913. The two runs at each size differ
+by 0.1 to 0.2 MB, so the 500-file figure is inside noise and the 2,000-file figure is about 0.4 MB below
+the pre-change run, which is more than the collapse should be worth but not enough to attribute cleanly:
+the pre-change number comes from an earlier build session, and the heap snapshot had already put most of
+the per-file cost in Svelte's per-property reactive objects rather than in the wrapper arrays. Treat the
+heap change as a small improvement that has not been separated from drift, not as a win. The DOM count did
+not move, which is the expected result: the window had already bounded it to a screenful, so removing the
+cap changed which rows are reachable, not how many exist. The probe confirms the count, not the
+reachability, for which the 600-file E2E is the evidence.
 
 ## Caveats
 

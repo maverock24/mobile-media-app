@@ -589,8 +589,9 @@ test.describe('Music deck playback (player module)', () => {
 
 /**
  * Deck B is mounted for the whole session so the two decks can mix, but its
- * sub-tab may never be chosen. Its browse list is the expensive half of that
- * (500 rows, ~30 elements and one swipe action each), so it waits for the first
+ * sub-tab may never be chosen. Its browse list is the expensive half of that: a
+ * row is ~30 elements with a swipe action each, and before the list was windowed
+ * a restored 500-file folder held ~40 MB of row state. So it waits for the first
  * display: on a restored library the gate halves the DOM and about 20 MB of heap
  * in the measurement in docs/performance-analysis.md.
  */
@@ -625,8 +626,9 @@ test.describe('Hidden deck footprint', () => {
 /**
  * The browse list is windowed: only the rows around the viewport exist, and the
  * spacers above and below carry the rest of the scroll height. One rendered row
- * costs 80-120 KB of heap, so a 500-file folder used to hold ~40 MB of row state
- * for a screenful of content (docs/performance-analysis.md, M1).
+ * costs 80-120 KB of heap, so an unwindowed 500-file folder held ~40 MB of row
+ * state for a screenful of content, and the old 500-entry cap left the tail of a
+ * bigger folder out of reach (docs/performance-analysis.md, M1).
  */
 test.describe('Windowed browse list', () => {
 	test('renders only the visible rows and still reaches the last file', async ({ page }) => {
