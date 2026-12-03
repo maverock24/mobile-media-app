@@ -299,17 +299,6 @@
 		return browseNavigation.browseEntries.filter(e => e.kind === 'file' && e.file.name.toLowerCase().includes(query));
 	});
 
-	// When browsing without a search filter, cap the list at 500 entries. The cap
-	// predates windowing and still bounds how much the list can scroll through on a
-	// huge folder; only the visible rows are in the DOM either way.
-	const BROWSE_RENDER_LIMIT = 500;
-	const renderableEntries = $derived(
-		debouncedSearchQuery.trim().length === 0 && filteredEntries.length > BROWSE_RENDER_LIMIT
-			? filteredEntries.slice(0, BROWSE_RENDER_LIMIT)
-			: filteredEntries
-	);
-	const entriesRenderCount = $derived(renderableEntries.length);
-	const hasMoreEntries = $derived(filteredEntries.length > entriesRenderCount);
 	const selectedBrowseCount = $derived(selectedBrowseFileKeys.length);
 
 	// ── Browse list window ──
@@ -332,7 +321,7 @@
 	let browseListEl: HTMLDivElement | undefined = $state();
 
 	const browseWindow = $derived.by(() => {
-		const total = renderableEntries.length;
+		const total = filteredEntries.length;
 		if (total === 0) return { first: 0, last: 0, leading: 0, trailing: 0 };
 		const pitch = Math.max(24, browseRowHeight);
 		const viewport = browseViewportHeight > 0 ? browseViewportHeight : 600;
@@ -341,7 +330,7 @@
 		const last = Math.min(total, first + count);
 		return { first, last, leading: first * pitch, trailing: (total - last) * pitch };
 	});
-	const browseVisibleEntries = $derived(renderableEntries.slice(browseWindow.first, browseWindow.last));
+	const browseVisibleEntries = $derived(filteredEntries.slice(browseWindow.first, browseWindow.last));
 
 	// Kick off a full library scan the first time the user searches while the
 	// index is empty — without this, global search only sees the current
@@ -2422,16 +2411,6 @@
 				{#if browseWindow.trailing > 0}
 					<!-- Spacer: the rows below the window, so all entries stay reachable. -->
 					<div style="height:{browseWindow.trailing}px" aria-hidden="true"></div>
-				{/if}
-				{#if hasMoreEntries}
-					<p class="text-center text-muted-foreground text-xs py-4 border-t border-border/50">
-						Showing {entriesRenderCount} of {filteredEntries.length} files
-						{#if debouncedSearchQuery.trim().length === 0}
-							— use search to find specific files
-						{:else}
-							— refine your search for more results
-						{/if}
-					</p>
 				{/if}
 			{/if}
 		</div>

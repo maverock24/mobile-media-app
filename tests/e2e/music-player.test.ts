@@ -684,4 +684,40 @@ test.describe('Windowed browse list', () => {
 			fs.rmSync(dir, { recursive: true, force: true });
 		}
 	});
+
+	// Above the old 500-entry render cap, so reaching the last file is the
+	// assertion that encodes it: a capped list keeps the tail out of reach no
+	// matter how far the container scrolls.
+	test('600 files: the last row is reachable and the DOM stays windowed', async ({ page }) => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-window-600-'));
+		const total = 600;
+		for (let i = 0; i < total; i++) {
+			createMinimalMp3(`Track ${String(i).padStart(4, '0')}.mp3`, dir);
+		}
+
+		try {
+			await page.goto('/');
+			await waitForHydration(page);
+			await loadMp3Folder(page, dir);
+			const rows = page.locator('.browse-list-row');
+			// 600 uploads, not four, so this poll gets a much longer budget.
+			await expect.poll(() => rows.count(), { timeout: 30_000 }).toBeGreaterThan(0);
+
+			// A screenful, not the folder.
+			expect(await rows.count()).toBeLessThan(40);
+
+			// The test cannot pass by rendering everything: the tail starts unreachable.
+			const lastRow = page.getByRole('button', { name: 'Play Track 0599' });
+			await expect(lastRow).toBeHidden();
+
+			await page.evaluate(() => {
+				const container = document.querySelector('.browse-list-container');
+				if (container) container.scrollTop = container.scrollHeight;
+			});
+			await expect(lastRow).toBeVisible({ timeout: 10_000 });
+			expect(await rows.count()).toBeLessThan(40);
+		} finally {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
