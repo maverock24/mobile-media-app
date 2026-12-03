@@ -42,6 +42,40 @@ public class ScreenDimPlugin extends Plugin {
         }
     };
 
+    /**
+     * Run a plugin method's work on the UI thread.
+     *
+     * Capacitor invokes @PluginMethod bodies on its own plugin thread, not the UI
+     * thread. Everything here mutates the activity's view hierarchy (addView,
+     * removeView), which is only safe on the UI thread: an off-thread removeView
+     * while the UI thread is walking ViewGroup.mChildren leaves a null slot that
+     * the framework dereferences, and the logcat evidence on a Nokia XR20 is
+     * exactly that:
+     *
+     *   FATAL EXCEPTION: main
+     *   NullPointerException: Attempt to invoke virtual method 'void
+     *   android.view.View.dispatchWindowFocusChanged(boolean)' on a null object
+     *   reference
+     *     at android.view.ViewGroup.dispatchWindowFocusChanged(ViewGroup.java:1513)
+     *     at android.view.ViewRootImpl.dispatchFocusEvent(ViewRootImpl.java:4113)
+     *
+     * Screen lock is the trigger: the window loses focus, the framework posts
+     * handleWindowFocusChanged to the UI thread, and in the same moment Capacitor
+     * delivers the JS 'pause' handler, which calls disable() here. The removeView
+     * then lands in the middle of the focus dispatch and the process dies with
+     * reason=4 (APP CRASH(EXCEPTION)) about a second after the screen goes off.
+     * With another app in front, 'pause' fires minutes earlier and the lock
+     * delivers no focus change to this activity, which is why only one of the two
+     * cases crashed.
+     */
+    private void runOnUiThread(Runnable action) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action.run();
+        } else {
+            handler.post(action);
+        }
+    }
+
     @PluginMethod
     public void enable(PluginCall call) {
         long delay = call.getInt(KEY_DELAY_MS, 0);
@@ -49,27 +83,33 @@ public class ScreenDimPlugin extends Plugin {
             call.reject("delayMs must be > 0");
             return;
         }
-        Log.d("DEBUG-dim", "enable delayMs=" + delay);
-        disableInternal();
-        delayMs = delay;
-        enabled = true;
-        installActivityTouchListener();
-        scheduleDim();
-        call.resolve();
+        runOnUiThread(() -> {
+            Log.d("DEBUG-dim", "enable delayMs=" + delay);
+            disableInternal();
+            delayMs = delay;
+            enabled = true;
+            installActivityTouchListener();
+            scheduleDim();
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void disable(PluginCall call) {
-        Log.d("DEBUG-dim", "disable");
-        disableInternal();
-        call.resolve();
+        runOnUiThread(() -> {
+            Log.d("DEBUG-dim", "disable");
+            disableInternal();
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void isEnabled(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("enabled", enabled);
-        call.resolve(result);
+        runOnUiThread(() -> {
+            JSObject result = new JSObject();
+            result.put("enabled", enabled);
+            call.resolve(result);
+        });
     }
 
     // Reports the app as fully drawn once the web layer signals hydration.
@@ -98,10 +138,12 @@ public class ScreenDimPlugin extends Plugin {
      */
     @PluginMethod
     public void notifyActivity(PluginCall call) {
-        if (enabled) {
-            handleUserInteraction();
-        }
-        call.resolve();
+        runOnUiThread(() -> {
+            if (enabled) {
+                handleUserInteraction();
+            }
+            call.resolve();
+        });
     }
 
     private void disableInternal() {
