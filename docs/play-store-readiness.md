@@ -86,13 +86,27 @@ The media notification uses `FOREGROUND_SERVICE_MEDIA_PLAYBACK`
 (`AndroidManifest.xml:77`). Play asks for a declaration and a short demo video for
 foreground service types. **Confirm at upload.**
 
-### B7. Version and signing housekeeping.
+### B7. Version and signing. **Version done; signing steps to follow.**
 
-`versionName` is `0.0.29` and `versionCode` comes from the CI run number
-(`build.gradle:39-40`). Decide a 1.0.0 before the first upload, keep `versionCode`
-strictly increasing, enrol in Play App Signing, and keep an offline copy of the upload
-key outside CI secrets. A lost upload key with no Play App Signing means a new package
-name.
+`package.json` is now `1.0.0`, which drives `VERSION_NAME` in CI (`netlify-deploy.yml:61`)
+and the version the in-app updater compares, and the stale `0.0.4` fallback in
+`build.gradle:40` matches it. `versionCode` stays the CI run number
+(`ANDROID_VERSION_CODE: ${{ github.run_number }}`), so it increases on every published
+build and never repeats, which is what Play requires.
+
+Before the first upload:
+
+1. Enrol in **Play App Signing**. Play generates the app signing key; the keystore in the
+   repository secrets becomes the *upload* key only.
+2. Back up the upload keystore and both passwords somewhere outside GitHub Actions, and
+   record the SHA-1 and SHA-256 the `android:doctor` script prints. With Play App Signing
+   a lost upload key can be reset; without it, the package name is lost.
+3. Add the Play-generated signing certificate SHA-1 to the Google Cloud Android OAuth
+   client, or Drive sign-in fails for every Play install. The build already checks the
+   local keystore fingerprint against the OAuth entry, and that check must learn the Play
+   certificate too.
+4. Tag a release (`android-release.yml`) and upload
+   `media-hub-<tag>-android-release.aab` to an internal testing track first.
 
 ### B8. 16 KB page sizes.
 
@@ -167,5 +181,6 @@ cannot break it silently.
 - The `validate` CI job was red from 2026-12-01 because the runner images moved to Ubuntu
   26.04 and Playwright 1.58.2 cannot install chromium there. `quality.yml` now pins
   `ubuntu-24.04` with a comment saying to bump it together with Playwright.
-- Add `lintVitalRelease` to the same job, so shrinker and resource regressions stop at
-  merge time rather than at upload.
+- The bundle job now also runs `lintVitalRelease` and asserts 16 KB page alignment in the
+  release APK, so lint, shrinker, resource and page-size regressions stop at merge time
+  rather than at upload.

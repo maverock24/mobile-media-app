@@ -131,8 +131,12 @@ Target audience: over-18 is the simplest truthful answer for a general media pla
 controls; choosing 13+ or lower pulls the app into the Families policy, which wants content
 moderation the app does not have.
 
-## What still has to exist outside this document
+## Publishing the policy
 
-The privacy policy needs a URL. The site is a SvelteKit app on Netlify, so a `/privacy` route renders
-it at `https://mobile-media-app-maverock24.netlify.app/privacy`; nothing else has to be hosted. Add
-the contact address above before publishing.
+`src/routes/privacy/+page.svelte` renders the policy at
+`https://mobile-media-app-maverock24.netlify.app/privacy`, prerendered to static HTML by
+`src/routes/+layout.ts` (`prerender = true`), so the text is readable without JavaScript. Put that URL
+in the listing.
+
+Two things to change in that file before submitting: `CONTACT_EMAIL` is a placeholder, and that file
+is the published source of truth, so keep it and the draft above in step if the data flows change.

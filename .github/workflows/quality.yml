@@ -114,6 +114,41 @@ jobs:
           ./gradlew bundleRelease
           test -f app/build/outputs/bundle/release/app-release.aab
 
+      # Android lint's fatal-only variant: cheap, and it fails the build on
+      # resource, manifest and API-level mistakes that a compile does not.
+      - name: Lint the release variant
+        run: |
+          cd android
+          ./gradlew :app:lintVitalRelease
+
+      # Google Play requires 16 KB page-size support for apps targeting Android 15
+      # and later, and this app targets 36. It is a property of the shipped
+      # artifact, not of the source, and there are no native libraries today, so
+      # this is a guard against the day a plugin brings one in.
+      - name: Assert 16 KB page alignment in the release APK
+        run: |
+          set -euo pipefail
+
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          if [[ ! -f "$APK" ]]; then
+            echo "::error::release APK not found at $APK"
+            exit 1
+          fi
+
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          ZIPALIGN="$(find "$SDK/build-tools" -maxdepth 2 -type f -name zipalign | sort -V | tail -n1)"
+          if [[ -z "$ZIPALIGN" || ! -x "$ZIPALIGN" ]]; then
+            echo "::error::zipalign not found under $SDK/build-tools"
+            exit 1
+          fi
+
+          if unzip -l "$APK" | grep -qE 'lib/[^/]+/.*\.so'; then
+            "$ZIPALIGN" -c -P 16 -v 4 "$APK" > /dev/null
+            echo "Native libraries are 16 KB aligned."
+          else
+            echo "No native libraries in the APK; nothing to align."
+          fi
+
       # The benchmark build type is initWith(release), so this APK is the same
       # R8-minified, resource-shrunk output as release, but signed with the
       # debug key so a human can adb install it for the startup smoke.
