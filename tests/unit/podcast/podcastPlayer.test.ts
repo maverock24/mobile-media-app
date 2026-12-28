@@ -50,6 +50,7 @@ vi.mock('$lib/native/haptics', () => ({
 import {
 	createPodcastPlayer,
 	type PodcastPlayer,
+	type PodcastPlayerOptions,
 	type PodcastPlayerView,
 } from '$lib/podcast/podcastPlayer';
 import { mediaEngine } from '$lib/stores/mediaEngine.svelte';
@@ -144,10 +145,15 @@ function makeView(over: Partial<PodcastPlayerView> = {}): PodcastPlayerView {
 	};
 }
 
-function makePlayer(view: PodcastPlayerView = makeView(), el: FakeAudio = new FakeAudio()) {
+function makePlayer(
+	view: PodcastPlayerView = makeView(),
+	el: FakeAudio = new FakeAudio(),
+	resolveAudioUrl?: PodcastPlayerOptions['resolveAudioUrl'],
+) {
 	const player: PodcastPlayer = createPodcastPlayer({
 		view,
 		getAudioEl: () => el as unknown as HTMLAudioElement,
+		...(resolveAudioUrl ? { resolveAudioUrl } : {}),
 	});
 	return { player, view, el };
 }
@@ -666,6 +672,105 @@ describe('claimPodcastControls', () => {
 		seek(77);
 		expect(el.currentTime).toBe(77);
 		expect(view.currentTime).toBe(77);
+	});
+});
+
+// ─────────────────────────────────────────────────────────────
+// offline resolver (D3, D9)
+// ─────────────────────────────────────────────────────────────
+
+describe('offline resolver', () => {
+	const LOCAL = 'capacitor://localhost/_capacitor_file_/data/podcast-offline-a.audio';
+	const localResolver = (): PodcastPlayerOptions['resolveAudioUrl'] => () => ({ url: LOCAL, local: true });
+
+	it('syncEpisodeAudioSource sets the resolver URL on the element and in now-playing', () => {
+		const podcast = makePodcast();
+		const episode = makeEpisode({ id: 'ep-1', audioUrl: 'https://x/ep1.mp3' });
+		const view = makeView({ currentEpisode: { podcast, episode } });
+		const { player, el } = makePlayer(view, new FakeAudio(), localResolver());
+
+		player.syncEpisodeAudioSource(podcast, episode, 0);
+
+		expect(el.src).toBe(LOCAL);
+		expect(mocks.setNowPlaying).toHaveBeenCalledWith(
+			expect.objectContaining({ audioUrl: LOCAL }),
+			'podcast',
+		);
+	});
+
+	it('syncEpisodeAudioSource keeps the remote audioUrl when the default resolver applies', () => {
+		const podcast = makePodcast();
+		const episode = makeEpisode({ id: 'ep-1', audioUrl: 'https://x/ep1.mp3' });
+		const view = makeView({ currentEpisode: { podcast, episode } });
+		const { player, el } = makePlayer(view);
+
+		player.syncEpisodeAudioSource(podcast, episode, 0);
+
+		expect(el.src).toBe('https://x/ep1.mp3');
+		expect(mocks.setNowPlaying).toHaveBeenCalledWith(
+			expect.objectContaining({ audioUrl: 'https://x/ep1.mp3' }),
+			'podcast',
+		);
+	});
+
+	it('playEpisode plays an episode with an empty audioUrl when the resolver yields a local copy', () => {
+		const podcast = makePodcast();
+		const episode = makeEpisode({ id: 'ep-1', audioUrl: '' });
+		const { player, el } = makePlayer(makeView(), new FakeAudio(), localResolver());
+
+		player.playEpisode(podcast, episode);
+
+		expect(mocks.addToast).not.toHaveBeenCalled();
+		expect(el.src).toBe(LOCAL);
+		expect(el.play).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not register an online reconnect when the resolved source is local', () => {
+		const { add } = spyWindowListeners();
+		const podcast = makePodcast();
+		const episode = makeEpisode({ id: 'ep-1', audioUrl: 'https://x/ep1.mp3' });
+		const view = makeView({ currentEpisode: { podcast, episode } });
+		const { player, el } = makePlayer(view, new FakeAudio(), localResolver());
+		player.syncEpisodeAudioSource(podcast, episode, 30);
+
+		player.scheduleReconnectResume('https://x/remote.mp3', 30);
+
+		expect(add.mock.calls.some(c => c[0] === 'online')).toBe(false);
+		expect(el.src).toBe(LOCAL);
+	});
+
+	it('MEDIA_ERR_NETWORK on a local source stops playback and schedules no reconnect', () => {
+		const { add } = spyWindowListeners();
+		const podcast = makePodcast();
+		const episode = makeEpisode({ id: 'ep-1', audioUrl: 'https://x/ep1.mp3' });
+		const view = makeView({ isPlaying: true, currentEpisode: { podcast, episode } });
+		const { player, el } = makePlayer(view, new FakeAudio(), localResolver());
+		player.syncEpisodeAudioSource(podcast, episode, 0);
+		mediaEngine.podcastPlaying = true;
+		player.attachElementListeners(el as unknown as HTMLAudioElement);
+
+		el.error = { code: 2 };
+		el.dispatch('error');
+
+		expect(view.isPlaying).toBe(false);
+		expect(mediaEngine.podcastPlaying).toBe(false);
+		expect(add.mock.calls.some(c => c[0] === 'online')).toBe(false);
+		expect(mocks.addToast).not.toHaveBeenCalled();
+	});
+
+	it('stalled while offline schedules no reconnect for a local source', () => {
+		const { add } = spyWindowListeners();
+		const podcast = makePodcast();
+		const episode = makeEpisode({ id: 'ep-1', audioUrl: 'https://x/ep1.mp3' });
+		const view = makeView({ isPlaying: true, currentEpisode: { podcast, episode } });
+		const { player, el } = makePlayer(view, new FakeAudio(), localResolver());
+		player.syncEpisodeAudioSource(podcast, episode, 0);
+		player.attachElementListeners(el as unknown as HTMLAudioElement);
+
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		el.dispatch('stalled');
+
+		expect(add.mock.calls.some(c => c[0] === 'online')).toBe(false);
 	});
 });
 

@@ -89,6 +89,8 @@ export interface PodcastPlayerOptions {
 	view: PodcastPlayerView;
 	/** The `bind:this`-bound `<audio>` element. Undefined until the template mounts. */
 	getAudioEl(): HTMLAudioElement | undefined;
+	/** Resolve the playable source for an episode (offline copy first, D3). */
+	resolveAudioUrl?: (episode: Pick<PersistedEpisode, 'id' | 'audioUrl'>) => { url: string; local: boolean };
 }
 
 /** Per-view podcast transport: play/pause/resume, seek, episode stepping, the
@@ -119,6 +121,8 @@ export interface PodcastPlayer {
 
 export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 	const { view, getAudioEl } = opts;
+	const resolveAudioUrl = opts.resolveAudioUrl
+		?? ((episode: Pick<PersistedEpisode, 'id' | 'audioUrl'>) => ({ url: episode.audioUrl, local: false }));
 
 	// The progress module reads and replaces the same two objects through its
 	// own accessor shape; the transport builds it from its view accessor.
@@ -136,6 +140,9 @@ export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 	// intent and the element's `pause` event consuming it — the guard that stops
 	// the system-pause auto-resume from fighting a deliberate pause. Private.
 	let userPaused = false;
+	// True while the element holds a locally stored source, so the reconnect
+	// paths (online, MEDIA_ERR_NETWORK, stalled) never rebuild from the network.
+	let currentSourceLocal = false;
 
 	function claimPodcastControls(): void {
 		if (typeof mediaEngine.setPlaybackHandlers === 'function') {
@@ -180,6 +187,7 @@ export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 	}
 
 	function scheduleReconnectResume(url: string, positionSec: number): void {
+		if (currentSourceLocal) return;
 		cancelNetworkRetry(); // replace any previous pending retry
 		reconnectListener = () => {
 			cancelNetworkRetry();
@@ -311,7 +319,7 @@ export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 		const onError = () => {
 			const err = el.error;
 			view.isBuffering = false;
-			if (err?.code === 2 && view.currentEpisode) {
+			if (err?.code === 2 && view.currentEpisode && !currentSourceLocal) {
 				scheduleReconnectResume(el.src, el.currentTime);
 				addToast({ message: 'Connection lost — will resume when reconnected.', type: 'warning', autoDismissMs: 6000 });
 			} else {
@@ -357,8 +365,10 @@ export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 	function syncEpisodeAudioSource(podcast: PersistedPodcast, episode: PersistedEpisode, resumeAt: number): void {
 		const el = getAudioEl()!;
 		el.playbackRate = podcastSettings.playbackSpeed;
-		if (el.src !== episode.audioUrl) {
-			el.src = episode.audioUrl;
+		const source = resolveAudioUrl(episode);
+		currentSourceLocal = source.local;
+		if (el.src !== source.url) {
+			el.src = source.url;
 			if (resumeAt > 10) {
 				el.addEventListener('loadedmetadata', () => {
 					if (view.currentEpisode?.episode.id !== episode.id) return;
@@ -373,7 +383,7 @@ export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 			source:     'podcast',
 			title:      episode.title,
 			subtitle:   podcast.title,
-			audioUrl:   episode.audioUrl,
+			audioUrl:   source.url,
 			artworkUrl: podcast.artworkUrl,
 			duration:   episode.duration
 		}, 'podcast');
@@ -381,7 +391,8 @@ export function createPodcastPlayer(opts: PodcastPlayerOptions): PodcastPlayer {
 	}
 
 	function playEpisode(podcast: PersistedPodcast, episode: PersistedEpisode): void {
-		if (!episode.audioUrl) {
+		const source = resolveAudioUrl(episode);
+		if (!source.url) {
 			addToast({ message: 'This episode has no playable audio URL.', type: 'error' });
 			return;
 		}

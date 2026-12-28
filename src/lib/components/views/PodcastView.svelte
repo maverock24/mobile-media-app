@@ -28,6 +28,10 @@
 		createPodcastLibrary, type PodcastLibrary,
 	} from '$lib/podcast/podcastLibrary';
 	import {
+		createPodcastOffline, type PodcastOffline,
+	} from '$lib/podcast/offlineLibrary';
+	import type { OfflineIndex } from '$lib/podcast/offlineIndex';
+	import {
 		createPodcastPlayer, type PodcastPlayer,
 	} from '$lib/podcast/podcastPlayer';
 	import {
@@ -107,6 +111,21 @@
 		set currentEpisode(v) { currentEpisode = v; },
 	};
 
+	// The offline episode factory: stores downloads in durable app storage and
+	// answers the player's synchronous resolver. The view owns the reactive
+	// index/downloading state and passes it through this accessor.
+	let offlineIndex = $state<OfflineIndex>({});
+	let offlineDownloading = $state<Record<string, boolean>>({});
+	const podcastOffline: PodcastOffline = createPodcastOffline({
+		view: {
+			get index() { return offlineIndex; },
+			set index(v) { offlineIndex = v; },
+			get downloading() { return offlineDownloading; },
+			set downloading(v) { offlineDownloading = v; },
+		},
+	});
+	$effect(() => { void podcastOffline.hydrate(); });
+
 	// The subscribe/refresh/episode-load logic lives in the per-view
 	// `createPodcastLibrary` factory (PR 6 group 4). It is a rune-free `.ts` that
 	// imports the shared `podcastData` store directly; the component keeps
@@ -158,6 +177,7 @@
 			set duration(v) { duration = v; },
 		},
 		getAudioEl: () => audioEl,
+		resolveAudioUrl: (episode) => podcastOffline.resolve(episode),
 	});
 
 	// ── Register stop-callback ───────────────────────────────────
