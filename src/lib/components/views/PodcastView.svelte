@@ -153,6 +153,7 @@
 			get subscribedPodcasts() { return subscribedPodcasts; },
 		},
 		config: { baseUrl: podcastApiBaseUrl, useHostedProxy: useHostedPodcastProxy },
+		onDeletePodcast: async (id) => { await podcastOffline.removeAllForPodcast(id); },
 	});
 
 	// The podcast transport lives in the per-view `createPodcastPlayer` factory

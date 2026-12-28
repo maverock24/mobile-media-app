@@ -74,6 +74,8 @@ export interface PodcastLibraryOptions {
 	view: PodcastLibraryView;
 	/** Release/proxy resolution settings, constant for the life of the view. */
 	config: { baseUrl: string; useHostedProxy: boolean };
+	/** Cleanup hook run when a podcast is deleted (offline episodes, D4). */
+	onDeletePodcast?: (podcastId: number) => void | Promise<void>;
 }
 
 /** Per-view podcast subscriptions, refreshes and the paginated episode loader. */
@@ -148,6 +150,10 @@ export function createPodcastLibrary(opts: PodcastLibraryOptions): PodcastLibrar
 	function deletePodcast(id: number): void {
 		podcastData.podcasts = podcastData.podcasts.filter(p => p.id !== id);
 		if (view.selectedPodcast?.id === id) view.selectedPodcast = null;
+		const cleanup = opts.onDeletePodcast;
+		if (cleanup) {
+			void (async () => { try { await cleanup(id); } catch { /* the offline factory toasts */ } })();
+		}
 	}
 
 	// ── Background refresh for all subscribed podcasts (pull-to-refresh) ──────

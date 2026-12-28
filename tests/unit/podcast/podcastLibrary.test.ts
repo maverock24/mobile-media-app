@@ -110,8 +110,11 @@ function makeView(over: Partial<PodcastLibraryView> = {}): PodcastLibraryView {
 	};
 }
 
-function makeLibrary(view: PodcastLibraryView) {
-	return createPodcastLibrary({ view, config: { baseUrl: '', useHostedProxy: false } });
+function makeLibrary(
+	view: PodcastLibraryView,
+	onDeletePodcast?: (podcastId: number) => void | Promise<void>,
+) {
+	return createPodcastLibrary({ view, config: { baseUrl: '', useHostedProxy: false }, onDeletePodcast });
 }
 
 beforeEach(() => {
@@ -481,6 +484,18 @@ describe('unsubscribe', () => {
 		await pending;
 		expect(podcastData.podcasts[0].episodes).toHaveLength(0);
 	});
+
+	it('does not run the onDeletePodcast hook', () => {
+		const pod = makePodcast({ id: 1, subscribed: true });
+		podcastData.podcasts = [pod];
+		const view = makeView({ selectedPodcast: pod });
+		const onDeletePodcast = vi.fn();
+		const lib = makeLibrary(view, onDeletePodcast);
+
+		lib.unsubscribe(pod);
+
+		expect(onDeletePodcast).not.toHaveBeenCalled();
+	});
 });
 
 describe('deletePodcast', () => {
@@ -507,6 +522,19 @@ describe('deletePodcast', () => {
 
 		expect(podcastData.podcasts).toHaveLength(1);
 		expect(view.selectedPodcast).toBe(keep);
+	});
+
+	it('runs the onDeletePodcast hook with the deleted podcast id', () => {
+		const pod = makePodcast({ id: 1 });
+		podcastData.podcasts = [pod];
+		const view = makeView({ selectedPodcast: pod });
+		const onDeletePodcast = vi.fn();
+		const lib = makeLibrary(view, onDeletePodcast);
+
+		lib.deletePodcast(1);
+
+		expect(onDeletePodcast).toHaveBeenCalledWith(1);
+		expect(podcastData.podcasts).toHaveLength(0);
 	});
 });
 
