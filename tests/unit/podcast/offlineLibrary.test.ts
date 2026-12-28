@@ -474,4 +474,75 @@ describe('offlineLibrary', () => {
 		});
 		await expect(loadOfflineEntries()).resolves.toEqual([other]);
 	});
+
+	it('download called while hydrate is in flight keeps the new entry in the index and store', async () => {
+		const existing = makeEntry({ episodeId: '1:a', podcastId: 1 });
+		await saveOfflineEntry(existing);
+		const pending = deferred<{ data: Blob }>();
+		mocks.readFile.mockImplementation(({ path }: { path: string }) =>
+			path === existing.path ? pending.promise : Promise.resolve({ data: new Blob(['audio']) }),
+		);
+
+		const hydrating = offline.hydrate();
+		await vi.waitFor(() =>
+			expect(mocks.readFile).toHaveBeenCalledWith({
+				path: existing.path,
+				directory: Directory.Data,
+			}),
+		);
+
+		const episode = makeEpisode({ id: '9:new', audioUrl: 'https://example.com/new.mp3' });
+		const downloading = offline.download(9, episode);
+		await flush();
+		expect(mocks.downloadFile).not.toHaveBeenCalled();
+
+		pending.resolve({ data: new Blob(['audio']) });
+		await hydrating;
+		await downloading;
+
+		expect(view.index[existing.episodeId]).toEqual(existing);
+		expect(view.index[episode.id]).toMatchObject({ episodeId: episode.id, podcastId: 9 });
+		const stored = await loadOfflineEntries();
+		expect(stored).toHaveLength(2);
+		expect(stored).toEqual(expect.arrayContaining([existing, view.index[episode.id]]));
+		expect(offline.resolve(episode).local).toBe(true);
+		expect(offline.resolve(episode).url).toMatch(/^blob:/);
+		expect(offline.resolve({ id: existing.episodeId, audioUrl: existing.audioUrl }).local).toBe(
+			true,
+		);
+	});
+
+	it('remove called while hydrate is in flight removes the entry from the index and store', async () => {
+		const entry = makeEntry({ episodeId: '1:a', podcastId: 1 });
+		await saveOfflineEntry(entry);
+		const pending = deferred<{ data: Blob }>();
+		mocks.readFile.mockImplementation(({ path }: { path: string }) =>
+			path === entry.path ? pending.promise : Promise.resolve({ data: new Blob(['audio']) }),
+		);
+
+		const hydrating = offline.hydrate();
+		await vi.waitFor(() =>
+			expect(mocks.readFile).toHaveBeenCalledWith({ path: entry.path, directory: Directory.Data }),
+		);
+		mocks.deleteFile.mockClear();
+
+		const removing = offline.remove({ id: entry.episodeId, audioUrl: entry.audioUrl });
+		await flush();
+		expect(mocks.deleteFile).not.toHaveBeenCalled();
+
+		pending.resolve({ data: new Blob(['audio']) });
+		await hydrating;
+		await removing;
+
+		expect(view.index).toEqual({});
+		expect(mocks.deleteFile).toHaveBeenCalledWith({
+			path: entry.path,
+			directory: Directory.Data,
+		});
+		expect(offline.resolve({ id: entry.episodeId, audioUrl: entry.audioUrl })).toEqual({
+			url: entry.audioUrl,
+			local: false,
+		});
+		await expect(loadOfflineEntries()).resolves.toEqual([]);
+	});
 });

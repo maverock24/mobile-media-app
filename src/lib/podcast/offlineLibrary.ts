@@ -91,7 +91,30 @@ export function createPodcastOffline(opts: PodcastOfflineOptions): PodcastOfflin
 		playable.delete(episodeId);
 	}
 
-	async function hydrate(): Promise<void> {
+	/** The in-flight hydrate run, or null when no hydrate is running. */
+	let hydrateDone: Promise<void> | null = null;
+
+	/**
+	 * Wait for an in-flight hydrate to settle before a mutation reads or writes
+	 * `view.index` or the store, so the late `view.index = kept` commit can
+	 * never drop a new entry or resurrect a removed one. Loops in case another
+	 * hydrate starts while waiting. Never blocks when no hydrate is running.
+	 */
+	async function awaitHydrate(): Promise<void> {
+		while (hydrateDone) await hydrateDone.catch(() => {});
+	}
+
+	function hydrate(): Promise<void> {
+		const run = runHydrate();
+		hydrateDone = run;
+		const clear = () => {
+			if (hydrateDone === run) hydrateDone = null;
+		};
+		void run.then(clear, clear);
+		return run;
+	}
+
+	async function runHydrate(): Promise<void> {
 		let entries: OfflineEntry[];
 		try {
 			entries = await loadOfflineEntries();
@@ -117,6 +140,7 @@ export function createPodcastOffline(opts: PodcastOfflineOptions): PodcastOfflin
 		podcastId: number,
 		episode: Pick<PersistedEpisode, 'id' | 'title' | 'audioUrl'>,
 	): Promise<void> {
+		await awaitHydrate();
 		// Double-tap guard.
 		if (view.downloading[episode.id]) return;
 		// D2: the button is a toggle; an offline row removes, it never re-downloads.
@@ -173,6 +197,7 @@ export function createPodcastOffline(opts: PodcastOfflineOptions): PodcastOfflin
 	}
 
 	async function remove(episode: Pick<PersistedEpisode, 'id' | 'audioUrl'>): Promise<void> {
+		await awaitHydrate();
 		const entry = findOfflineEntry(view.index, episode);
 		if (!entry) return;
 		// Delete the found entry's own file, not one derived from the row's id (R4).
@@ -192,6 +217,7 @@ export function createPodcastOffline(opts: PodcastOfflineOptions): PodcastOfflin
 	}
 
 	async function removeAllForPodcast(podcastId: number): Promise<number> {
+		await awaitHydrate();
 		const entries = entriesForPodcast(view.index, podcastId);
 		if (entries.length === 0) return 0;
 		for (const entry of entries) {
