@@ -378,6 +378,42 @@ always full).
 adb logcat -v time | grep -Ei "DirectoryReaderPlugin"
 ```
 
+## 22. Podcast episodes stored offline
+
+Goal: an episode plays from device storage with the network off. This case
+rests on reading and unit tests, not on an automated test (D11): the buttons
+have no component test and the native download has no automated coverage.
+Steps: tap the download icon on an episode row (it disables and shows a
+spinner, then turns into the stored checkmark). In logcat record the URI scheme
+`Filesystem.getUri` returns (R1: `file://` or `content://`). Turn on airplane
+mode, then play, seek, background and resume the episode. Return to the row,
+tap the stored icon to remove the offline copy (no confirm dialog; the row
+returns to the download icon). Download it again and return to the podcast
+list: the tile now shows the remove-all icon above the delete button. Tap the
+remove-all icon: a toast reads `Removed 1 offline episode.` and the icon
+disappears. Download one episode again, then delete the podcast from the tile
+and confirm the files are gone:
+
+```sh
+adb shell run-as com.maverock24.mobilemediaapp ls -l files
+```
+
+Expected: the episode plays, seeks, and resumes from storage with airplane mode
+on; no network toast appears. The row button toggles download, spinner, stored,
+then removes on the second tap. The tile remove-all button appears only while
+the podcast has at least one offline episode, and deleting the podcast leaves
+no `podcast-offline-<hash>.audio` in `files`.
+Failure: the row does not play with the network off, the status bar icon never
+turns into the checkmark, the remove tap opens the podcast playback instead
+(tap propagation), the tile button is always shown, or a
+`podcast-offline-<hash>.audio` file survives the podcast delete.
+Evidence: logcat with the `getUri` scheme, screenshots of the row icon and the
+remove-all toast, and the `ls -l files` output.
+Code: `src/lib/components/views/PodcastView.svelte:501` (row button), `:663`
+(tile button), `src/lib/podcast/offlineLibrary.ts:116` (`download`), `:175`
+(`remove`), `:194` (`removeAllForPodcast`), `src/lib/podcast/offlineIndex.ts:53`
+(`offlinePathFor`).
+
 ## What is most likely to fail, and why
 
 Drawn from the code and the follow-ups in `docs/refactoring-plan.md`. None is

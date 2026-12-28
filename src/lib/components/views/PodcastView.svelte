@@ -30,14 +30,16 @@
 	import {
 		createPodcastOffline, type PodcastOffline,
 	} from '$lib/podcast/offlineLibrary';
-	import type { OfflineIndex } from '$lib/podcast/offlineIndex';
+	import {
+		hasOfflineForPodcast, offlineRowState, type OfflineIndex,
+	} from '$lib/podcast/offlineIndex';
 	import {
 		createPodcastPlayer, type PodcastPlayer,
 	} from '$lib/podcast/podcastPlayer';
 	import {
 		Plus, Trash2, Play, Pause,
 		Rss, Clock, CheckCircle2, ChevronLeft, Search,
-		RefreshCw, X
+		RefreshCw, X, Download, Loader2, HardDriveDownload,
 	} from 'lucide-svelte';
 
 	// ── Types ────────────────────────────────────────────────────
@@ -355,6 +357,17 @@
 	function isSubscribed(itunesId: number) {
 		return podcastData.podcasts.some(p => p.itunesId === itunesId && p.subscribed);
 	}
+
+	function onEpisodeOfflineClick(podcastId: number, episode: Episode): void {
+		const state = offlineRowState(offlineIndex, offlineDownloading, episode);
+		if (state === 'downloading') return;
+		if (state === 'offline') { void podcastOffline.remove(episode); return; }
+		void podcastOffline.download(podcastId, episode);
+	}
+	async function onRemoveAllOffline(podcast: Podcast): Promise<void> {
+		const removed = await podcastOffline.removeAllForPodcast(podcast.id);
+		if (removed > 0) addToast({ message: `Removed ${removed} offline ${removed === 1 ? 'episode' : 'episodes'}.`, type: 'info', autoDismissMs: 3000 });
+	}
 </script>
 
 <!-- Hidden audio element -->
@@ -439,6 +452,7 @@
 					{@const episodeProgress = getEpisodeProgressPercent(episode, currentEpisode, currentTime, duration)}
 					{@const episodeProgressLabel = getEpisodeProgressLabel(episode, currentEpisode, currentTime, duration)}
 					{@const newEpisode = isNewEpisode(episode)}
+					{@const offlineState = offlineRowState(offlineIndex, offlineDownloading, episode)}
 					<div
 						class="tap-feedback list-row-surface relative overflow-hidden border-l-[6px] p-4 border-b transition-colors cursor-pointer {newEpisode ? 'border-l-primary bg-gradient-to-r from-primary/20 via-primary/10 to-background shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:from-primary/25 hover:via-primary/15 active:from-primary/30' : `border-l-transparent ${listTileToneClasses.usesTint ? listTileToneClasses.rowClass : 'hover:bg-accent/40 active:bg-accent/60'}`}"
 						role="button"
@@ -484,6 +498,23 @@
 									{#if episode.publishedAt}
 										<span>{formatDate(episode.publishedAt)}</span>
 									{/if}
+									<Button
+										variant="ghost" size="icon"
+										class="ml-auto w-7 h-7 shrink-0 text-muted-foreground"
+										disabled={offlineState === 'downloading'}
+										aria-label={offlineState === 'offline' ? `Remove offline copy of ${episode.title}` : `Store ${episode.title} offline`}
+										title={offlineState === 'offline' ? `Remove offline copy of ${episode.title}` : `Store ${episode.title} offline`}
+										onclick={(e) => { e.stopPropagation(); if (selectedPodcast) onEpisodeOfflineClick(selectedPodcast.id, episode); }}
+										onkeydown={(e: KeyboardEvent) => e.stopPropagation()}
+									>
+										{#if offlineState === 'downloading'}
+											<Loader2 class="w-3.5 h-3.5 animate-spin" />
+										{:else if offlineState === 'offline'}
+											<CheckCircle2 class="w-3.5 h-3.5" />
+										{:else}
+											<Download class="w-3.5 h-3.5" />
+										{/if}
+									</Button>
 								</div>
 								{#if episodeProgress > 0 && episodeProgress < 100}
 									<div class="mt-2 space-y-1">
@@ -627,6 +658,15 @@
 						<div class="flex flex-col items-end gap-2 shrink-0">
 							{#if podcast.episodesLoaded}
 								<span class="text-xs text-muted-foreground">{podcast.episodes.length} eps</span>
+							{/if}
+							{#if hasOfflineForPodcast(offlineIndex, podcast.id)}
+								<Button variant="ghost" size="icon" class="w-7 h-7 text-muted-foreground"
+									aria-label={`Remove all offline episodes of ${podcast.title}`}
+									title={`Remove all offline episodes of ${podcast.title}`}
+									onclick={(e) => { e.stopPropagation(); void onRemoveAllOffline(podcast); }}
+									onkeydown={(e: KeyboardEvent) => e.stopPropagation()}>
+									<HardDriveDownload class="w-3.5 h-3.5" />
+								</Button>
 							{/if}
 							<Button variant="ghost" size="icon" class="w-7 h-7 text-destructive hover:text-destructive"
 								onclick={(e) => { e.stopPropagation(); podcastLibrary.deletePodcast(podcast.id); }}>
