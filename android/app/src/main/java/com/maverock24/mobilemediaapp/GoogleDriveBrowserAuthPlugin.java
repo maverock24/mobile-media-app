@@ -109,6 +109,11 @@ public class GoogleDriveBrowserAuthPlugin extends Plugin {
 	protected void handleOnDestroy() {
 		ServerSocket serverSocket = callbackSocket;
 		callbackSocket = null;
+		PluginCall call = pendingCall;
+		pendingCall = null;
+		if (call != null) {
+			reject(call, "Google Drive browser sign-in was cancelled because the bridge was destroyed.");
+		}
 		if (serverSocket != null) {
 			try {
 				serverSocket.close();
