@@ -21,6 +21,7 @@ declare global {
 
 	interface Window {
 		__GOOGLE_CLIENT_ID__?: string;
+		__GOOGLE_DESKTOP_CLIENT_ID__?: string;
 		google?: {
 			accounts?: {
 				oauth2: {

@@ -8,6 +8,14 @@ export function formatGoogleDriveAuthError(error: unknown): string {
 		return 'Google sign-in was cancelled.';
 	}
 
+	if (/invalid_grant/i.test(message)) {
+		return 'Google Drive sign-in expired. Sign in again to continue.';
+	}
+
+	if (/public_google_desktop_client_id/i.test(message)) {
+		return 'Google Drive is not configured. Add PUBLIC_GOOGLE_DESKTOP_CLIENT_ID to enable sign-in.';
+	}
+
 	if (/public_google_client_id/i.test(message)) {
 		return 'Google Drive is not configured. Add PUBLIC_GOOGLE_CLIENT_ID to enable sign-in.';
 	}

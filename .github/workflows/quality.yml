@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 30
     env:
       PUBLIC_GOOGLE_CLIENT_ID: playwright-google-client-id.apps.googleusercontent.com
+      PUBLIC_GOOGLE_DESKTOP_CLIENT_ID: playwright-google-desktop-client-id.apps.googleusercontent.com
 
     steps:
       - name: Checkout
@@ -57,6 +58,7 @@ jobs:
     timeout-minutes: 30
     env:
       PUBLIC_GOOGLE_CLIENT_ID: playwright-google-client-id.apps.googleusercontent.com
+      PUBLIC_GOOGLE_DESKTOP_CLIENT_ID: playwright-google-desktop-client-id.apps.googleusercontent.com
 
     steps:
       - name: Checkout

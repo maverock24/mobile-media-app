@@ -74,6 +74,20 @@ describe('formatGoogleDriveAuthError', () => {
 		).toBe('Google Drive is not configured. Add PUBLIC_GOOGLE_CLIENT_ID to enable sign-in.');
 	});
 
+	it('returns PUBLIC_GOOGLE_DESKTOP_CLIENT_ID configured message', () => {
+		expect(
+			formatGoogleDriveAuthError(new Error('PUBLIC_GOOGLE_DESKTOP_CLIENT_ID is not configured.')),
+		).toBe(
+			'Google Drive is not configured. Add PUBLIC_GOOGLE_DESKTOP_CLIENT_ID to enable sign-in.',
+		);
+	});
+
+	it('returns sign-in expired message for invalid_grant', () => {
+		expect(
+			formatGoogleDriveAuthError(new Error('invalid_grant: Token has been expired or revoked.')),
+		).toMatch(/sign-in expired/i);
+	});
+
 	it('falls back to original message for unknown errors', () => {
 		expect(formatGoogleDriveAuthError(new Error('Something weird happened'))).toBe(
 			'Something weird happened',

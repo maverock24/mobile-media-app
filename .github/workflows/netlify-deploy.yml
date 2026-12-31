@@ -123,6 +123,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           PUBLIC_GOOGLE_CLIENT_ID: ${{ secrets.PUBLIC_GOOGLE_CLIENT_ID }}
+          PUBLIC_GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.PUBLIC_GOOGLE_DESKTOP_CLIENT_ID }}
           PUBLIC_BUILD_VERSION_CODE: ${{ github.run_number }}
           PUBLIC_RELEASE_BASE_URL: ${{ steps.netlify_meta.outputs.site_url }}
         run: |
@@ -211,6 +212,7 @@ jobs:
           NETLIFY_SITE_URL: ${{ steps.netlify_meta.outputs.site_url }}
           PACKAGE_VERSION: ${{ steps.android_meta.outputs.package_version }}
           PUBLIC_GOOGLE_CLIENT_ID: ${{ secrets.PUBLIC_GOOGLE_CLIENT_ID }}
+          PUBLIC_GOOGLE_DESKTOP_CLIENT_ID: ${{ secrets.PUBLIC_GOOGLE_DESKTOP_CLIENT_ID }}
           PUBLIC_BUILD_VERSION_CODE: ${{ github.run_number }}
           PUBLIC_RELEASE_BASE_URL: ${{ steps.netlify_meta.outputs.site_url }}
         run: |

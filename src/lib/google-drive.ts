@@ -1,4 +1,4 @@
-import { PUBLIC_GOOGLE_CLIENT_ID } from '$env/static/public';
+import { PUBLIC_GOOGLE_CLIENT_ID, PUBLIC_GOOGLE_DESKTOP_CLIENT_ID } from '$env/static/public';
 import {
 	consumePendingNativeGoogleDriveAccessToken,
 	isNativeGoogleDriveAuthAvailable,
@@ -145,6 +145,11 @@ export function isGoogleDriveConfigured(): boolean {
 export function getGoogleDriveClientId(): string {
 	const runtimeClientId = typeof window !== 'undefined' ? window.__GOOGLE_CLIENT_ID__?.trim() : '';
 	return runtimeClientId || PUBLIC_GOOGLE_CLIENT_ID?.trim() || '';
+}
+
+export function getGoogleDriveDesktopClientId(): string {
+	const runtimeClientId = typeof window !== 'undefined' ? window.__GOOGLE_DESKTOP_CLIENT_ID__?.trim() : '';
+	return runtimeClientId || PUBLIC_GOOGLE_DESKTOP_CLIENT_ID?.trim() || '';
 }
 
 export async function loadGoogleIdentityScript(): Promise<void> {
