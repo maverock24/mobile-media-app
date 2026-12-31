@@ -840,6 +840,21 @@
 							{#if !googleDriveSession.configured}
 								<p class="text-xs text-muted-foreground">Google Drive is not configured (PUBLIC_GOOGLE_CLIENT_ID).</p>
 							{/if}
+							<label class="flex items-center justify-between gap-3 pt-1">
+								<div class="min-w-0">
+									<span class="text-sm font-medium">Use browser for Google sign-in</span>
+									<p class="text-xs text-muted-foreground mt-0.5">Android: sign in through the system browser instead of Google Play Services.</p>
+								</div>
+								<button
+									role="switch"
+									aria-label="Use browser for Google sign-in"
+									aria-checked={appSettings.googleDriveBrowserAuth}
+									onclick={() => (appSettings.googleDriveBrowserAuth = !appSettings.googleDriveBrowserAuth)}
+									class="w-10 h-6 rounded-full transition-colors {appSettings.googleDriveBrowserAuth ? 'bg-primary' : 'bg-secondary'} relative shrink-0"
+								>
+									<span class="absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all {appSettings.googleDriveBrowserAuth ? 'left-4' : 'left-0.5'}"></span>
+								</button>
+							</label>
 						</div>
 					</div>
 				</div>

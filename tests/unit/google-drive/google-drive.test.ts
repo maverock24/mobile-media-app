@@ -59,12 +59,14 @@ beforeEach(() => {
 	mocks.browserAuthorize.mockReset();
 	mocks.fetch.mockReset();
 	vi.stubGlobal('fetch', mocks.fetch);
+	localStorage.clear();
 	delete (window as { google?: unknown }).google;
 	delete window.__GOOGLE_DESKTOP_CLIENT_ID__;
 });
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	localStorage.clear();
 	delete (window as { google?: unknown }).google;
 	delete window.__GOOGLE_DESKTOP_CLIENT_ID__;
 });
@@ -222,5 +224,45 @@ describe('google-drive auth flows', () => {
 			String((mocks.fetch.mock.calls[0] as [string, RequestInit])[1].body)
 		);
 		expect(form.get('client_id')).toBe('runtime-desktop-client-id');
+	});
+
+	it('lets the googleDriveBrowserAuth setting force the browser flow on android', async () => {
+		mocks.platform.value = 'android';
+		mocks.nativeAuthorize.mockResolvedValue({
+			accessToken: 'play-services-token',
+			expiresIn: 1800,
+			grantedScopes: ['https://www.googleapis.com/auth/drive']
+		});
+		mocks.browserAuthorize.mockResolvedValue({
+			code: 'browser-auth-code',
+			redirectUri: 'http://127.0.0.1:45678'
+		});
+		mocks.fetch.mockResolvedValue(
+			mockJsonResponse({
+				access_token: 'browser-access-token',
+				expires_in: 3599,
+				scope: 'https://www.googleapis.com/auth/drive',
+				token_type: 'Bearer'
+			})
+		);
+
+		localStorage.setItem('app-settings', JSON.stringify({ googleDriveBrowserAuth: true }));
+		let googleDrive = await loadGoogleDrive('desktop-client-id');
+		const browserResult = await googleDrive.requestGoogleDriveAccessToken();
+
+		expect(mocks.nativeAuthorize).not.toHaveBeenCalled();
+		expect(mocks.browserAuthorize).toHaveBeenCalledTimes(1);
+		expect(browserResult.access_token).toBe('browser-access-token');
+
+		mocks.nativeAuthorize.mockClear();
+		mocks.browserAuthorize.mockClear();
+		mocks.fetch.mockClear();
+		localStorage.setItem('app-settings', JSON.stringify({ googleDriveBrowserAuth: false }));
+		googleDrive = await loadGoogleDrive('desktop-client-id');
+		const nativeResult = await googleDrive.requestGoogleDriveAccessToken();
+
+		expect(mocks.nativeAuthorize).toHaveBeenCalledTimes(1);
+		expect(mocks.browserAuthorize).not.toHaveBeenCalled();
+		expect(nativeResult.access_token).toBe('play-services-token');
 	});
 });

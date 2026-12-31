@@ -32,7 +32,7 @@ them and can lag the store.
 | # | State | Condition | Description |
 |---|-------|-----------|-------------|
 | 1 | `UNAUTHENTICATED` | `googleDriveSession.accessToken=='' && refreshToken==''` | No token in memory and none stored. Nothing was ever stored, or `persist()` dropped an entry with neither usable access nor a refresh token, or `signOut()` / an `invalid_grant` refresh cleared it. |
-| 2 | `AUTHENTICATING` | `googleDriveSession.isAuthenticating==true` | `ensureAccessToken(interactive=true)` passed its `configured` guard and is awaiting the GIS popup (web), the Play Services dialog or the system-browser loopback flow (Android). Only that call sets the flag. |
+| 2 | `AUTHENTICATING` | `googleDriveSession.isAuthenticating==true` | `ensureAccessToken(interactive=true)` passed its `configured` guard and is awaiting the GIS popup (web), the Play Services dialog or the system-browser loopback flow (Android). On Android, `appSettings.googleDriveBrowserAuth==true` skips the Play Services dialog and forces the system-browser loopback flow even where Play Services are available. Only that call sets the flag. |
 | 3 | `TOKEN_VALID` | `hasValidToken()==true && hasDriveDeleteScope()==true`, i.e. `accessToken!='' && Date.now() < expiresAt-60000` and `scope` includes `https://www.googleapis.com/auth/drive` | Usable token with more than the 60s safety margin left and the full drive scope delete needs. Every request path skips network work while this holds. |
 | 4 | `TOKEN_STALE` | `(accessToken!='' || refreshToken!='') && (hasValidToken()==false || hasDriveDeleteScope()==false)` | A token or stored refresh token is present but the access token is inside the 60s margin, already past `expiresAt`, or missing the full drive scope; a refresh-only session (`accessToken==''`, `refreshToken!=''`) is also stale. Recovery is silent renewal when a refresh token is stored, else a stored unexpired session, the pending native authorisation, or a fresh interactive request. |
 
@@ -40,6 +40,14 @@ them and can lag the store.
 token from the token endpoint response is stored in the same localStorage entry.
 With one, a stale access token renews silently (T12); without one, silent renewal
 is unavailable.
+
+**Browser-auth override:** `appSettings.googleDriveBrowserAuth` (`localStorage` key
+`app-settings`, default `false`) is a persisted Settings switch that applies only to
+the Android branch of `requestGoogleDriveAccessToken`. When `true`, the Play
+Services bridge is skipped and the browser Desktop-client loopback flow runs even
+where Play Services exist; when `false`, Play Services run first and the browser
+flow is used only when the bridge reports `unavailable`. The web GIS path ignores
+the setting.
 
 **Closed world:** `accessToken=='' && hasValidToken()==true` is invalid.
 `isAuthenticating==true` with an empty `accessToken` is the normal first sign-in,

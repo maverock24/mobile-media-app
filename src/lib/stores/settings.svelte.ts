@@ -13,6 +13,7 @@ export const appSettings = persisted('app-settings', {
 	reducedMotion: false,
 	hapticFeedback: true,
 	driveMode: false,
+	googleDriveBrowserAuth: false,  // Android: force the browser loopback flow over Play Services
 	mediaControlsPosition: 'bottom' as 'top' | 'bottom',
 	listTileTone: 'default' as ListTileTone,
 	screenDimDelay: 0,  // seconds; 0 = off, presets: 30, 60, 120, 600

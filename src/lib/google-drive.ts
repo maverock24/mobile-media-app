@@ -5,6 +5,7 @@ import {
 	requestNativeGoogleDriveAccessToken,
 	requestNativeGoogleDriveBrowserAuthorization
 } from '$lib/google-drive-native';
+import { appSettings } from '$lib/stores/settings.svelte';
 import {
 	base64UrlEncode,
 	createPkcePair,
@@ -239,6 +240,10 @@ export async function requestGoogleDriveAccessToken(options?: {
 }): Promise<GoogleDriveTokenResponse> {
 	const scope = options?.scope?.trim() || GOOGLE_DRIVE_AUTH_SCOPE;
 	if (isNativeGoogleDriveAuthAvailable()) {
+		if (appSettings.googleDriveBrowserAuth) {
+			return await requestAndroidBrowserGoogleDriveAccessToken(scope);
+		}
+
 		const response = await requestNativeGoogleDriveAccessToken({
 			interactive: options?.prompt !== 'none',
 			scopes: scope.split(/\s+/).filter(Boolean)
