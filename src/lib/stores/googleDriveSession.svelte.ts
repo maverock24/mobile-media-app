@@ -4,6 +4,7 @@ import {
 	getGoogleDriveClientId,
 	GOOGLE_DRIVE_DELETE_SCOPE,
 	isGoogleDriveConfigured,
+	refreshGoogleDriveToken,
 	requestGoogleDriveAccessToken,
 	revokeGoogleDriveAccess,
 	type GoogleDriveUser
@@ -14,10 +15,16 @@ const GOOGLE_DRIVE_SESSION_KEY = 'google-drive-session';
 
 type StoredGoogleDriveSession = {
 	accessToken?: string;
+	refreshToken?: string;
 	expiresAt?: number;
 	scope?: string;
 	user?: GoogleDriveUser | null;
 };
+
+function isInvalidGrantError(error: unknown): boolean {
+	return typeof error === 'object' && error !== null
+		&& (error as { invalidGrant?: unknown }).invalidGrant === true;
+}
 
 function readStoredSession(): StoredGoogleDriveSession {
 	if (typeof localStorage === 'undefined') {
@@ -33,6 +40,7 @@ function readStoredSession(): StoredGoogleDriveSession {
 		const parsed = JSON.parse(raw) as StoredGoogleDriveSession;
 		return {
 			accessToken: typeof parsed.accessToken === 'string' ? parsed.accessToken : '',
+			refreshToken: typeof parsed.refreshToken === 'string' ? parsed.refreshToken : '',
 			expiresAt: typeof parsed.expiresAt === 'number' ? parsed.expiresAt : 0,
 			scope: typeof parsed.scope === 'string' ? parsed.scope : '',
 			user: parsed.user ?? null
@@ -47,7 +55,9 @@ function writeStoredSession(session: StoredGoogleDriveSession) {
 		return;
 	}
 
-	if (!session.accessToken || !session.expiresAt || session.expiresAt <= Date.now()) {
+	const hasRefreshToken = Boolean(session.refreshToken);
+	const hasUsableAccess = Boolean(session.accessToken && session.expiresAt && session.expiresAt > Date.now());
+	if (!hasRefreshToken && !hasUsableAccess) {
 		localStorage.removeItem(GOOGLE_DRIVE_SESSION_KEY);
 		return;
 	}
@@ -61,6 +71,7 @@ const formatDriveAuthError = formatGoogleDriveAuthError;
 
 export const googleDriveSession = $state.raw({
 	accessToken: storedSession.accessToken ?? '',
+	refreshToken: storedSession.refreshToken ?? '',
 	expiresAt: storedSession.expiresAt ?? 0,
 	scope: storedSession.scope ?? '',
 	user: storedSession.user ?? null,
@@ -85,12 +96,14 @@ export const googleDriveSession = $state.raw({
 
 	hydrateFromStorage() {
 		const stored = readStoredSession();
-		if (!stored.accessToken || !stored.expiresAt || stored.expiresAt <= Date.now()) {
+		const storedAccessUsable = Boolean(stored.accessToken && stored.expiresAt && stored.expiresAt > Date.now());
+		if (!storedAccessUsable && !stored.refreshToken) {
 			return;
 		}
 
-		this.accessToken = stored.accessToken;
-		this.expiresAt = stored.expiresAt;
+		this.accessToken = stored.accessToken ?? '';
+		this.expiresAt = stored.expiresAt ?? 0;
+		this.refreshToken = stored.refreshToken ?? '';
 		this.scope = stored.scope ?? this.scope;
 		this.user = stored.user ?? this.user;
 	},
@@ -98,10 +111,46 @@ export const googleDriveSession = $state.raw({
 	persist() {
 		writeStoredSession({
 			accessToken: this.accessToken,
+			refreshToken: this.refreshToken,
 			expiresAt: this.expiresAt,
 			scope: this.scope,
 			user: this.user
 		});
+	},
+
+	async renewAccessToken(): Promise<string | null> {
+		this.hydrateFromStorage();
+
+		if (!this.refreshToken) {
+			return null;
+		}
+
+		try {
+			const response = await refreshGoogleDriveToken(this.refreshToken);
+			this.accessToken = response.access_token;
+			this.expiresAt = Date.now() + Number(response.expires_in ?? 3600) * 1000;
+			this.scope = response.scope || this.scope;
+			if (response.refresh_token) {
+				this.refreshToken = response.refresh_token;
+			}
+			this.error = '';
+			this.persist();
+			return this.accessToken;
+		} catch (error) {
+			if (isInvalidGrantError(error)) {
+				this.accessToken = '';
+				this.refreshToken = '';
+				this.expiresAt = 0;
+				this.scope = '';
+				this.user = null;
+				this.persist();
+				this.error = formatDriveAuthError(error);
+				return null;
+			}
+
+			this.error = formatDriveAuthError(error);
+			return null;
+		}
 	},
 
 	async ensureUser(force = false): Promise<GoogleDriveUser | null> {
@@ -138,6 +187,9 @@ export const googleDriveSession = $state.raw({
 		// A token granted before the full drive scope existed cannot delete files.
 		// Fall through to an interactive request that re-consents.
 		if (!interactive) {
+			if (this.refreshToken) {
+				return await this.renewAccessToken();
+			}
 			return null;
 		}
 
@@ -159,6 +211,9 @@ export const googleDriveSession = $state.raw({
 			this.accessToken = response.access_token;
 			this.expiresAt = Date.now() + Number(response.expires_in ?? 3600) * 1000;
 			this.scope = response.scope ?? '';
+			if (response.refresh_token) {
+				this.refreshToken = response.refresh_token;
+			}
 			this.error = '';
 			this.persist();
 			return this.accessToken;
@@ -187,6 +242,7 @@ export const googleDriveSession = $state.raw({
 		}
 
 		this.accessToken = '';
+		this.refreshToken = '';
 		this.expiresAt = 0;
 		this.scope = '';
 		this.user = null;

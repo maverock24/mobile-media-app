@@ -2,8 +2,14 @@ import { PUBLIC_GOOGLE_CLIENT_ID, PUBLIC_GOOGLE_DESKTOP_CLIENT_ID } from '$env/s
 import {
 	consumePendingNativeGoogleDriveAccessToken,
 	isNativeGoogleDriveAuthAvailable,
-	requestNativeGoogleDriveAccessToken
+	requestNativeGoogleDriveAccessToken,
+	requestNativeGoogleDriveBrowserAuthorization
 } from '$lib/google-drive-native';
+import {
+	createPkcePair,
+	exchangeGoogleDriveAuthorizationCode,
+	refreshGoogleDriveAccessToken
+} from '$lib/google-drive-oauth';
 
 const GOOGLE_IDENTITY_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -21,6 +27,7 @@ export const GOOGLE_DRIVE_AUTH_SCOPE = GOOGLE_DRIVE_DELETE_SCOPE;
 export interface GoogleDriveTokenResponse {
 	access_token: string;
 	expires_in?: number;
+	refresh_token?: string;
 	error?: string;
 	error_description?: string;
 	scope?: string;
@@ -152,6 +159,46 @@ export function getGoogleDriveDesktopClientId(): string {
 	return runtimeClientId || PUBLIC_GOOGLE_DESKTOP_CLIENT_ID?.trim() || '';
 }
 
+function createOAuthState(): string {
+	const bytes = new Uint8Array(16);
+	globalThis.crypto.getRandomValues(bytes);
+	let binary = '';
+	for (const byte of bytes) {
+		binary += String.fromCharCode(byte);
+	}
+	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function requestAndroidBrowserGoogleDriveAccessToken(scope: string): Promise<GoogleDriveTokenResponse> {
+	const clientId = getGoogleDriveDesktopClientId();
+	if (!clientId) {
+		throw new Error('PUBLIC_GOOGLE_DESKTOP_CLIENT_ID is not configured.');
+	}
+
+	const pkce = await createPkcePair();
+	const state = createOAuthState();
+	const { code, redirectUri } = await requestNativeGoogleDriveBrowserAuthorization({
+		clientId,
+		scopes: scope.split(/\s+/).filter(Boolean),
+		codeChallenge: pkce.challenge,
+		state
+	});
+	const tokens = await exchangeGoogleDriveAuthorizationCode({
+		code,
+		clientId,
+		redirectUri,
+		codeVerifier: pkce.verifier
+	});
+
+	return {
+		access_token: tokens.access_token,
+		expires_in: tokens.expires_in,
+		refresh_token: tokens.refresh_token,
+		scope: tokens.scope || scope,
+		token_type: tokens.token_type ?? 'Bearer'
+	};
+}
+
 export async function loadGoogleIdentityScript(): Promise<void> {
 	ensureBrowser();
 
@@ -200,6 +247,10 @@ export async function requestGoogleDriveAccessToken(options?: {
 			scopes: scope.split(/\s+/).filter(Boolean)
 		});
 
+		if (response.unavailable) {
+			return await requestAndroidBrowserGoogleDriveAccessToken(scope);
+		}
+
 		return {
 			access_token: response.accessToken,
 			expires_in: response.expiresIn ?? 3600,
@@ -247,6 +298,22 @@ export async function requestGoogleDriveAccessToken(options?: {
 
 		tokenClient.requestAccessToken({ prompt: options?.prompt ?? '' });
 	});
+}
+
+export async function refreshGoogleDriveToken(refreshToken: string): Promise<GoogleDriveTokenResponse> {
+	const clientId = getGoogleDriveDesktopClientId();
+	if (!clientId) {
+		throw new Error('PUBLIC_GOOGLE_DESKTOP_CLIENT_ID is not configured.');
+	}
+
+	const tokens = await refreshGoogleDriveAccessToken({ refreshToken, clientId });
+	return {
+		access_token: tokens.access_token,
+		expires_in: tokens.expires_in,
+		refresh_token: tokens.refresh_token ?? refreshToken,
+		scope: tokens.scope,
+		token_type: tokens.token_type ?? 'Bearer'
+	};
 }
 
 export async function consumePendingGoogleDriveAccessToken(): Promise<GoogleDriveTokenResponse | null> {

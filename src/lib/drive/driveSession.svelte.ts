@@ -94,6 +94,23 @@ export function createDriveSession(opts: DriveSessionOptions): DriveSession {
 			// Native auth recovery is best-effort; fall through to the normal flow.
 		}
 
+		if (googleDriveSession.refreshToken) {
+			const renewedToken = await googleDriveSession.renewAccessToken();
+			if (renewedToken) {
+				state.accessToken = renewedToken;
+				state.expiresAt = googleDriveSession.expiresAt;
+				state.user = googleDriveSession.user;
+				state.error = '';
+				return state.accessToken;
+			}
+
+			state.error = googleDriveSession.error;
+			if (interactive) {
+				opts.addToast({ message: state.error, type: 'error' });
+			}
+			return null;
+		}
+
 		if (!interactive) {
 			return null;
 		}
@@ -112,6 +129,9 @@ export function createDriveSession(opts: DriveSessionOptions): DriveSession {
 			googleDriveSession.accessToken = state.accessToken;
 			googleDriveSession.expiresAt = state.expiresAt;
 			googleDriveSession.scope = response.scope ?? '';
+			if (response.refresh_token) {
+				googleDriveSession.refreshToken = response.refresh_token;
+			}
 			googleDriveSession.persist();
 			return state.accessToken;
 		} catch (error) {
