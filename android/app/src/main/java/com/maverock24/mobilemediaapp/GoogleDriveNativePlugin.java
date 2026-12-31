@@ -19,6 +19,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.google.android.gms.auth.api.identity.AuthorizationRequest;
 import com.google.android.gms.auth.api.identity.AuthorizationResult;
 import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.common.api.CommonStatusCodes;
 import com.google.android.gms.common.api.Scope;
@@ -57,6 +59,15 @@ public class GoogleDriveNativePlugin extends Plugin {
 		List<Scope> scopes = parseScopes(call.getArray("scopes"));
 		if (scopes.isEmpty()) {
 			call.reject("At least one Google Drive scope is required.");
+			return;
+		}
+
+		int playServicesStatus = GoogleApiAvailability.getInstance()
+			.isGooglePlayServicesAvailable(getContext());
+		if (playServicesStatus != ConnectionResult.SUCCESS) {
+			JSObject response = new JSObject();
+			response.put("unavailable", true);
+			call.resolve(response);
 			return;
 		}
 

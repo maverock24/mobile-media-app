@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
 		registerPlugin(MediaControlsPlugin.class);
 		registerPlugin(ScreenDimPlugin.class);
 		registerPlugin(YoutubeAudioPlugin.class);
+		registerPlugin(GoogleDriveBrowserAuthPlugin.class);
 		super.onCreate(savedInstanceState);
 		setVolumeControlStream(AudioManager.STREAM_MUSIC);
 	}
