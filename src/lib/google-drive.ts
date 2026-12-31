@@ -6,6 +6,7 @@ import {
 	requestNativeGoogleDriveBrowserAuthorization
 } from '$lib/google-drive-native';
 import {
+	base64UrlEncode,
 	createPkcePair,
 	exchangeGoogleDriveAuthorizationCode,
 	refreshGoogleDriveAccessToken
@@ -162,11 +163,7 @@ export function getGoogleDriveDesktopClientId(): string {
 function createOAuthState(): string {
 	const bytes = new Uint8Array(16);
 	globalThis.crypto.getRandomValues(bytes);
-	let binary = '';
-	for (const byte of bytes) {
-		binary += String.fromCharCode(byte);
-	}
-	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+	return base64UrlEncode(bytes);
 }
 
 async function requestAndroidBrowserGoogleDriveAccessToken(scope: string): Promise<GoogleDriveTokenResponse> {
@@ -247,7 +244,7 @@ export async function requestGoogleDriveAccessToken(options?: {
 			scopes: scope.split(/\s+/).filter(Boolean)
 		});
 
-		if (response.unavailable) {
+		if (response.unavailable === true) {
 			return await requestAndroidBrowserGoogleDriveAccessToken(scope);
 		}
 

@@ -5,12 +5,20 @@ export interface NativeGoogleDriveAuthOptions {
 	scopes: string[];
 }
 
-export interface NativeGoogleDriveAuthResult {
+export interface NativeGoogleDriveAuthAvailableResult {
+	unavailable?: false;
 	accessToken: string;
 	expiresIn?: number;
 	grantedScopes?: string[];
-	unavailable?: boolean;
 }
+
+export interface NativeGoogleDriveAuthUnavailableResult {
+	unavailable: true;
+}
+
+export type NativeGoogleDriveAuthResult =
+	| NativeGoogleDriveAuthAvailableResult
+	| NativeGoogleDriveAuthUnavailableResult;
 
 interface NativeGoogleDrivePendingAuthResult {
 	accessToken?: string;
@@ -68,7 +76,7 @@ export async function requestNativeGoogleDriveBrowserAuthorization(
 	return await GoogleDriveBrowserAuth.authorize(options);
 }
 
-export async function consumePendingNativeGoogleDriveAccessToken(): Promise<NativeGoogleDriveAuthResult | null> {
+export async function consumePendingNativeGoogleDriveAccessToken(): Promise<NativeGoogleDriveAuthAvailableResult | null> {
 	if (!isNativeGoogleDriveAuthAvailable()) {
 		return null;
 	}

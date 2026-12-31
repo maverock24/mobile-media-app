@@ -61,6 +61,17 @@ describe('google-drive-native', () => {
 		expect(mocks.nativeAuthorize).toHaveBeenCalledTimes(1);
 	});
 
+	it('resolves an unavailable native result carrying no accessToken', async () => {
+		mocks.nativeAuthorize.mockResolvedValue({ unavailable: true });
+
+		const result = await requestNativeGoogleDriveAccessToken({
+			scopes: ['https://www.googleapis.com/auth/drive']
+		});
+
+		expect(result).toEqual({ unavailable: true });
+		expect('accessToken' in result).toBe(false);
+	});
+
 	it('rejects native requests off android', async () => {
 		mocks.platform.value = 'web';
 

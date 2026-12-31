@@ -44,7 +44,7 @@ export class GoogleDriveRefreshError extends Error {
 	}
 }
 
-function base64UrlEncode(bytes: Uint8Array): string {
+export function base64UrlEncode(bytes: Uint8Array): string {
 	let binary = '';
 	for (const byte of bytes) {
 		binary += String.fromCharCode(byte);
