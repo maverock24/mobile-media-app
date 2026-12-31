@@ -1,6 +1,7 @@
 # Native device verification pass
 
-Every test here runs against fakes. The 704 unit tests and 9 e2e tests never load
+Every test here runs against fakes. As of 2026-12-31 the suite reports 987 passed
+/ 9 skipped unit tests (63 passed, 1 skipped files) and 9 e2e tests, which never load
 a SAF folder, play a podcast, resume from the background, take a wakelock or
 transfer a file; the native paths are verified by reading the code and by unit
 tests of isolated logic. This pass turns the device run into evidence: for each
@@ -413,6 +414,56 @@ Code: `src/lib/components/views/PodcastView.svelte:501` (row button), `:663`
 (tile button), `src/lib/podcast/offlineLibrary.ts:116` (`download`), `:175`
 (`remove`), `:194` (`removeAllForPodcast`), `src/lib/podcast/offlineIndex.ts:53`
 (`offlinePathFor`).
+
+## 23. Drive: Android browser sign-in without Play Services
+
+Status: NOT YET RUN ON DEVICE (owner skipped; the SHIELD Tablet K1 is
+unplugged).
+
+Goal: on an Android device without Play Services, sign-in runs through the
+system browser on a `127.0.0.1` loopback, reaches the Drive library, and
+restores the session on relaunch. No automated test reaches the Java loopback
+listener, the browser Intent, Google consent, or the real token endpoint.
+Target: SHIELD Tablet K1, armeabi-v7a, LineageOS 20, no Play Services, serial
+`0425215011056005e898`. The debug APK is universal; no ABI filter change.
+Prerequisite: `PUBLIC_GOOGLE_DESKTOP_CLIENT_ID` must be set in `.env` before
+building (otherwise the build fails at `svelte-kit sync` and the app rejects
+with a message naming that key).
+
+Build and install (the debug signing key differs from the signed v0.0.27
+release, so uninstall first; the release keystore is not available locally):
+
+```sh
+pnpm cap:sync:android
+cd android && ANDROID_HOME=/usr/lib/android-sdk JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew :app:assembleDebug --offline
+cd .. && test -f android/app/build/outputs/apk/debug/app-debug.apk
+adb -s 0425215011056005e898 uninstall com.maverock24.mobilemediaapp
+adb -s 0425215011056005e898 install android/app/build/outputs/apk/debug/app-debug.apk
+adb -s 0425215011056005e898 shell am start -n com.maverock24.mobilemediaapp/.MainActivity
+```
+
+Steps: on the tablet tap **Sign in** (or **Connect Google Drive**), pick the
+Google account, accept the unverified-app warning (**Advanced** then continue,
+expected while the OAuth app is in Testing), and consent to the Drive scope.
+The browser lands on the `http://127.0.0.1:<port>` completion page. Return to
+the app; the Drive library loads. Force-stop and relaunch the app.
+Expected: the system browser opens (no WebView), the completion page reads
+"You can return to Media Hub", the app resumes on the Drive library without a
+second sign-in, and after a force-stop and relaunch the session is restored
+from the stored refresh token.
+Failure: the browser never opens; `redirect_uri_mismatch` or `invalid_request`
+in the browser or logcat; the completion page never loads; **Connecting…**
+stays forever; a sign-in error appears in the app; or the relaunch asks for
+sign-in again.
+Evidence: screenshots of the browser consent, the completion page, the loaded
+Drive library and the relaunched app; logcat
+(`adb -s 0425215011056005e898 logcat -d -v time | grep -Ei "capacitor|chromium|GoogleDrive|MainActivity"`).
+Code: `src/lib/google-drive.ts:247` (Play Services `unavailable` fallback),
+`src/lib/google-drive.ts:177` (browser bridge call),
+`android/app/src/main/java/com/maverock24/mobilemediaapp/GoogleDriveBrowserAuthPlugin.java:48`
+(`authorize`), `:89` (`ACTION_VIEW`), `src/lib/drive/driveSession.svelte.ts:98`
+(silent refresh before the non-interactive stop),
+`src/lib/stores/googleDriveSession.svelte.ts:121` (`renewAccessToken`).
 
 ## What is most likely to fail, and why
 
